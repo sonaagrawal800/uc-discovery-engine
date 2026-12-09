@@ -68,6 +68,27 @@ details{margin-top:6px}summary{cursor:pointer;color:#F9A8D4;font-size:.78rem;fon
 .src a{color:var(--acc);text-decoration:none;font-size:.75rem;margin-right:10px}
 div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
 .stButton button{border-radius:999px;font-size:.78rem;padding:.3rem .8rem}
+/* ---- widgets: readable on the dark background even if the theme file is not picked up ---- */
+.stButton button,.stFormSubmitButton button,[data-testid^="stBaseButton-secondary"]{background:var(--card2)!important;color:var(--ink)!important;border:1px solid var(--line)!important;line-height:1.35;white-space:normal}
+.stButton button:hover,.stFormSubmitButton button:hover{border-color:var(--acc)!important;color:var(--acc)!important}
+[data-testid^="stBaseButton-primary"],.stFormSubmitButton button[kind="primaryFormSubmit"]{background:linear-gradient(135deg,#2DD4BF,#818CF8)!important;color:#0B1120!important;border:none!important;font-weight:700!important}
+.stButton button p,.stFormSubmitButton button p{color:inherit!important}
+[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="input"] input,.stTextInput input{background:var(--card2)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.stTextInput input::placeholder{color:var(--dim)!important}
+[data-baseweb="select"]>div{background:var(--card2)!important;color:var(--ink)!important;border-color:var(--line)!important}
+[data-baseweb="select"] svg{fill:var(--muted)!important}
+[data-baseweb="popover"] ul,[role="listbox"]{background:var(--card)!important}
+[role="option"]{color:var(--ink)!important}[role="option"]:hover,[aria-selected="true"][role="option"]{background:rgba(45,212,191,.12)!important}
+[data-testid="stButtonGroup"] button{background:var(--card2)!important;color:var(--muted)!important;border:1px solid var(--line)!important}
+[data-testid="stButtonGroup"] button[kind="Active"],[data-testid="stButtonGroup"] button[aria-checked="true"]{background:rgba(45,212,191,.14)!important;color:var(--acc)!important;border-color:rgba(45,212,191,.5)!important}
+[data-testid="stButtonGroup"] button p{color:inherit!important}
+[data-testid="stWidgetLabel"] p,.stCheckbox label p,[data-testid="stToggle"] p,label[data-baseweb="checkbox"] div{color:var(--ink)!important}
+.stTabs [data-baseweb="tab-list"]{gap:6px;border-bottom:1px solid var(--line)}
+.stTabs [data-baseweb="tab"]{color:var(--muted)!important;font-weight:600}.stTabs [aria-selected="true"]{color:var(--acc)!important}
+.stTabs [data-baseweb="tab-highlight"]{background:var(--acc)!important}
+[data-testid="stVerticalBlockBorderWrapper"]{border-color:var(--line)!important}
+[data-testid="stSpinner"] p,[data-testid="stCaptionContainer"] p{color:var(--muted)!important}
+[data-testid="stMarkdownContainer"] a{color:var(--acc)}
 </style>""", unsafe_allow_html=True)
 
 esc = lambda s: html.escape(str(s if s is not None else ""))
@@ -219,7 +240,7 @@ with right:
         st.markdown("<div class='chat-h'><div class='bot'>💬</div><div><div class='tt'>Research assistant</div>"
                     f"<div style='font-size:.74rem;color:#2DD4BF'>Answers drawn only from the analysed customer posts</div></div></div>", unsafe_allow_html=True)
         history = st.session_state.setdefault("chat", [])
-        box = st.container(height=560)
+        box = st.container(height=470)
         with box:
             if not history:
                 st.markdown("<div class='ai'><div class='who'>Research assistant</div>Ask any question about why customers do or don’t book again. "
