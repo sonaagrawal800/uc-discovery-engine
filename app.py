@@ -2,6 +2,7 @@
 Reads the analysed posts from the research Google Sheet, ranks the drivers and barriers to a second booking within 90 days,
 shows the customer evidence behind each one, and answers research questions grounded in the same data."""
 import html
+import re
 import time
 import pandas as pd
 import streamlit as st
@@ -239,4 +240,70 @@ with tab_over:
             for i, t in view.iterrows():
                 side_txt, side_cls = SIDE_CHIP.get(t["within_brief"], SIDE_CHIP["partial"])
                 lift = "insufficient data" if t["nonreturn_lift"] is None or pd.isna(t["nonreturn_lift"]) else f"×{t['nonreturn_lift']:.2f}"
-                cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', '
+                cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', ' '))}: {v:.0%}</span>" for c, v in E.category_mix(pool, t["code"]))
+                quotes = E.theme_quotes(pool, t["code"])
+                qhtml = "".join(f"<div class='q'>“{esc(q['quote'])}”<div class='m'>{esc(SRC_NAME.get(q['source'], q['source']))}"
+                                f"{' · ' + esc(q['rating']) + '★' if q['rating'] else ''}"
+                                f"{' · <a href=' + chr(39) + esc(q['url']) + chr(39) + ' target=_blank>view source ↗</a>' if q['url'] else ''}</div></div>"
+                                for q in quotes)
+                st.markdown(
+                    f"<div class='card'><div class='row'><div style='display:flex;gap:12px;align-items:flex-start'><div class='rank'>{i + 1}</div><div>"
+                    f"<div class='tt'>{esc(t['theme'])}<span class='code'>{esc(t['code'])}</span></div>"
+                    f"<div style='margin-top:6px'><span class='chip {side_cls}'>{side_txt}</span><span class='chip c-lev'>Lever: {esc(t['lever'] or '—')}</span></div></div></div>"
+                    f"<div><div class='big'>{pct(t['bias_corrected_share'])}</div><div class='bigs'>{int(t['posts'])} mentions</div></div></div>"
+                    f"<div class='bars'><div class='bl'><span>Share of reviews</span><div class='track'><div class='fr' style='width:{t['raw_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['raw_share'])}</span></div>"
+                    f"<div class='bl'><span>Rating-adjusted</span><div class='track'><div class='fc' style='width:{t['bias_corrected_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['bias_corrected_share'])}</span></div></div>"
+                    f"<div class='mets'><span>Satisfied customers <b>{pct(t['share_satisfied'])}</b></span><span>Off-platform <b>{pct(t['share_outside_app'])}</b></span>"
+                    f"<span>Churn index <b>{lift}</b></span><span>Priority <b>{t['score']:.3f}</b></span></div>"
+                    f"<div>{'<span style=' + chr(39) + 'font-size:.72rem;color:#64748B;margin-right:6px' + chr(39) + '>Services:</span>' + cats if cats else ''}</div>"
+                    + (f"<details><summary>View customer quotes ({len(quotes)}) ▾</summary>{qhtml}</details>" if quotes else "")
+                    + "</div>", unsafe_allow_html=True)
+
+    with right:
+        with st.container(border=True):
+            st.markdown("<div class='chat-h'><div class='bot'>💬</div><div><div class='tt'>Research assistant</div>"
+                        f"<div style='font-size:.74rem;color:#2DD4BF'>Answers drawn only from the analysed customer posts</div></div></div>", unsafe_allow_html=True)
+            history = st.session_state.setdefault("chat", [])
+            box = st.container(height=470)
+            with box:
+                if not history:
+                    st.markdown("<div class='ai'><div class='who'>Research assistant</div>Ask any question about why customers do or don’t book again. "
+                                "Each answer includes the related opportunity areas, sized and compared, with links to the customer posts behind it.</div>",
+                                unsafe_allow_html=True)
+                for turn in history[-5:]:
+                    st.markdown(f"<div class='me'>{esc(turn['q'])}{' · <i>' + esc(turn['cat']) + '</i>' if turn['cat'] else ''}</div>", unsafe_allow_html=True)
+                    a, tbl = turn.get("ans") or {}, turn["table"]
+                    rows = "".join(f"<tr><td>{esc(r['theme'])}</td><td>{pct(r['bias_corrected_share'])}</td>"
+                                   f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td>"
+                                   f"<td><span class='chip {SIDE_CHIP[r['within_brief']][1]}'>{SIDE_CHIP[r['within_brief']][0]}</span></td></tr>"
+                                   for r in tbl[:5])
+                    body = "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
+                    if a.get("recommended_focus"):
+                        body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
+                    if rows:
+                        body += ("<div style='font-size:.74rem;color:#94A3B8;margin-top:6px'>Related opportunity areas</div>"
+                                 f"<table class='mini'><tr><th>Theme</th><th>Customer reach</th><th>Churn index</th><th>Status</th></tr>{rows}</table>")
+                    if a.get("caveats"):
+                        body += "<div style='font-size:.76rem;color:#94A3B8'>Note: " + esc(" ".join(a["caveats"])) + "</div>"
+                    srcs = [s for s in turn["sources"] if s["id"] in set(a.get("evidence_item_ids", []))][:6]
+                    if srcs:
+                        body += "<div class='src' style='margin-top:6px'>" + "".join(
+                            f"<a href='{esc(s['url'])}' target='_blank'>{esc(SRC_NAME.get(s['src'], s['src']))} ↗</a>" for s in srcs if s["url"]) + "</div>"
+                    if turn.get("err"):
+                        body += f"<div style='color:#FBBF24;font-size:.8rem;margin-top:6px'>{esc(turn['err'])}</div>"
+                    st.markdown(f"<div class='ai'><div class='who'>Research assistant</div>{body or '—'}</div>", unsafe_allow_html=True)
+
+            suggestions = ["Why don’t satisfied customers book again?", "Who do people call for small repairs?",
+                           "What do customers expect after an AC service?", "Priority opportunities for salon services"]
+            clicked = None
+            s1, s2 = st.columns(2)
+            for j, s in enumerate(suggestions):
+                if (s1 if j % 2 == 0 else s2).button(s, key=f"sg{j}", use_container_width=True):
+                    clicked = s
+            with st.form("ask", clear_on_submit=True, border=False):
+                c1, c2 = st.columns([5, 1])
+                typed = c1.text_input("Ask", placeholder="Ask a question about repeat booking…", label_visibility="collapsed")
+                sent = c2.form_submit_button("Send", type="primary", use_container_width=True)
+            question = clicked or (typed.strip() if sent and typed else None)
+            if question:
+                if
