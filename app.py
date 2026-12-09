@@ -102,6 +102,12 @@ div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
 .hb{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:.82rem;color:var(--muted)}
 .hb .hl{width:150px;flex-shrink:0}.hb .hv{width:40px;text-align:right;color:var(--ink);font-weight:700}.hb .track{height:10px}
 .fv{height:100%;border-radius:99px;background:linear-gradient(90deg,#818CF8,#C084FC)}
+.fd{height:100%;border-radius:99px;background:linear-gradient(90deg,#F87171,#FB923C)}.fs{height:100%;border-radius:99px;background:rgba(148,163,184,.45)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}@media (max-width:1000px){.grid2{grid-template-columns:1fr}}
+.grid2 .card{margin:0;padding:18px 20px}.hs{font-size:.78rem;color:var(--muted);margin:3px 0 12px}.hs .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px -1px 0}
+.lg1{background:rgba(148,163,184,.55)}.lg2{background:linear-gradient(90deg,#2DD4BF,#818CF8)}
+.hn{font-size:.72rem;color:var(--dim);margin:-4px 0 8px 160px}.hf{font-size:.76rem;color:var(--muted);border-top:1px solid var(--line);margin-top:12px;padding-top:10px;line-height:1.5}
+.hb small{color:var(--dim);font-weight:500}.hb .hv{width:92px}
 </style>""", unsafe_allow_html=True)
 
 esc = lambda s: html.escape(str(s if s is not None else ""))
@@ -233,156 +239,4 @@ with tab_over:
             for i, t in view.iterrows():
                 side_txt, side_cls = SIDE_CHIP.get(t["within_brief"], SIDE_CHIP["partial"])
                 lift = "insufficient data" if t["nonreturn_lift"] is None or pd.isna(t["nonreturn_lift"]) else f"×{t['nonreturn_lift']:.2f}"
-                cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', ' '))}: {v:.0%}</span>" for c, v in E.category_mix(pool, t["code"]))
-                quotes = E.theme_quotes(pool, t["code"])
-                qhtml = "".join(f"<div class='q'>“{esc(q['quote'])}”<div class='m'>{esc(SRC_NAME.get(q['source'], q['source']))}"
-                                f"{' · ' + esc(q['rating']) + '★' if q['rating'] else ''}"
-                                f"{' · <a href=' + chr(39) + esc(q['url']) + chr(39) + ' target=_blank>view source ↗</a>' if q['url'] else ''}</div></div>"
-                                for q in quotes)
-                st.markdown(
-                    f"<div class='card'><div class='row'><div style='display:flex;gap:12px;align-items:flex-start'><div class='rank'>{i + 1}</div><div>"
-                    f"<div class='tt'>{esc(t['theme'])}<span class='code'>{esc(t['code'])}</span></div>"
-                    f"<div style='margin-top:6px'><span class='chip {side_cls}'>{side_txt}</span><span class='chip c-lev'>Lever: {esc(t['lever'] or '—')}</span></div></div></div>"
-                    f"<div><div class='big'>{pct(t['bias_corrected_share'])}</div><div class='bigs'>{int(t['posts'])} mentions</div></div></div>"
-                    f"<div class='bars'><div class='bl'><span>Share of reviews</span><div class='track'><div class='fr' style='width:{t['raw_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['raw_share'])}</span></div>"
-                    f"<div class='bl'><span>Rating-adjusted</span><div class='track'><div class='fc' style='width:{t['bias_corrected_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['bias_corrected_share'])}</span></div></div>"
-                    f"<div class='mets'><span>Satisfied customers <b>{pct(t['share_satisfied'])}</b></span><span>Off-platform <b>{pct(t['share_outside_app'])}</b></span>"
-                    f"<span>Churn index <b>{lift}</b></span><span>Priority <b>{t['score']:.3f}</b></span></div>"
-                    f"<div>{'<span style=' + chr(39) + 'font-size:.72rem;color:#64748B;margin-right:6px' + chr(39) + '>Services:</span>' + cats if cats else ''}</div>"
-                    + (f"<details><summary>View customer quotes ({len(quotes)}) ▾</summary>{qhtml}</details>" if quotes else "")
-                    + "</div>", unsafe_allow_html=True)
-
-    with right:
-        with st.container(border=True):
-            st.markdown("<div class='chat-h'><div class='bot'>💬</div><div><div class='tt'>Research assistant</div>"
-                        f"<div style='font-size:.74rem;color:#2DD4BF'>Answers drawn only from the analysed customer posts</div></div></div>", unsafe_allow_html=True)
-            history = st.session_state.setdefault("chat", [])
-            box = st.container(height=470)
-            with box:
-                if not history:
-                    st.markdown("<div class='ai'><div class='who'>Research assistant</div>Ask any question about why customers do or don’t book again. "
-                                "Each answer includes the related opportunity areas, sized and compared, with links to the customer posts behind it.</div>",
-                                unsafe_allow_html=True)
-                for turn in history[-5:]:
-                    st.markdown(f"<div class='me'>{esc(turn['q'])}{' · <i>' + esc(turn['cat']) + '</i>' if turn['cat'] else ''}</div>", unsafe_allow_html=True)
-                    a, tbl = turn.get("ans") or {}, turn["table"]
-                    rows = "".join(f"<tr><td>{esc(r['theme'])}</td><td>{pct(r['bias_corrected_share'])}</td>"
-                                   f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td>"
-                                   f"<td><span class='chip {SIDE_CHIP[r['within_brief']][1]}'>{SIDE_CHIP[r['within_brief']][0]}</span></td></tr>"
-                                   for r in tbl[:5])
-                    body = "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
-                    if a.get("recommended_focus"):
-                        body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
-                    if rows:
-                        body += ("<div style='font-size:.74rem;color:#94A3B8;margin-top:6px'>Related opportunity areas</div>"
-                                 f"<table class='mini'><tr><th>Theme</th><th>Customer reach</th><th>Churn index</th><th>Status</th></tr>{rows}</table>")
-                    if a.get("caveats"):
-                        body += "<div style='font-size:.76rem;color:#94A3B8'>Note: " + esc(" ".join(a["caveats"])) + "</div>"
-                    srcs = [s for s in turn["sources"] if s["id"] in set(a.get("evidence_item_ids", []))][:6]
-                    if srcs:
-                        body += "<div class='src' style='margin-top:6px'>" + "".join(
-                            f"<a href='{esc(s['url'])}' target='_blank'>{esc(SRC_NAME.get(s['src'], s['src']))} ↗</a>" for s in srcs if s["url"]) + "</div>"
-                    if turn.get("err"):
-                        body += f"<div style='color:#FBBF24;font-size:.8rem;margin-top:6px'>{esc(turn['err'])}</div>"
-                    st.markdown(f"<div class='ai'><div class='who'>Research assistant</div>{body or '—'}</div>", unsafe_allow_html=True)
-
-            suggestions = ["Why don’t satisfied customers book again?", "Who do people call for small repairs?",
-                           "What do customers expect after an AC service?", "Priority opportunities for salon services"]
-            clicked = None
-            s1, s2 = st.columns(2)
-            for j, s in enumerate(suggestions):
-                if (s1 if j % 2 == 0 else s2).button(s, key=f"sg{j}", use_container_width=True):
-                    clicked = s
-            with st.form("ask", clear_on_submit=True, border=False):
-                c1, c2 = st.columns([5, 1])
-                typed = c1.text_input("Ask", placeholder="Ask a question about repeat booking…", label_visibility="collapsed")
-                sent = c2.form_submit_button("Send", type="primary", use_container_width=True)
-            question = clicked or (typed.strip() if sent and typed else None)
-            if question:
-                if time.time() - st.session_state.get("last_call", 0) < 20:
-                    st.warning("Please allow about 20 seconds between questions.")
-                elif len(pool) < 5:
-                    st.warning("Too few posts for this service. Select “All services” to ask this question.")
-                else:
-                    st.session_state["last_call"] = time.time()
-                    cat = "" if service == "All services" else service
-                    picked, matched = E.retrieve(pool, question)
-                    table = E.related_table(stats, picked)
-                    fx = E.facts(pool, picked, matched)
-                    ans, err = None, None
-                    if GROQ_KEY:
-                        with st.spinner("Reviewing customer evidence…"):
-                            ans, err = cached_answer(question, cat, len(pool_all), MODEL, E.build_messages(question, cat, fx, table, picked))
-                    else:
-                        err = "Written answers are not enabled in this deployment. The related opportunity areas are shown."
-                    history.append(dict(q=question, cat=cat, ans=ans, err=err, table=table.to_dict("records"),
-                                        sources=[dict(id=r.item_id, src=r.source, url=r.url) for r in picked.itertuples()]))
-                    st.rerun()
-
-with t1:
-    if stats.empty:
-        st.info("Not enough posts for this service yet. Select another service or “All services”.")
-    else:
-        st.markdown("<div class='sec'><h2>Opportunity scorecard</h2><p>All themes, ranked by priority score. Light bar = share of reviews; "
-                    "gradient bar = customer reach once adjusted to Urban Company’s actual rating mix.</p></div>", unsafe_allow_html=True)
-        mxs = max(stats["raw_share"].max(), stats["bias_corrected_share"].max(), 1e-9)
-        rows = []
-        for i, t in stats.iterrows():
-            side_txt, side_cls = SIDE_CHIP.get(t["within_brief"], SIDE_CHIP["partial"])
-            lift = "—" if t["nonreturn_lift"] is None or pd.isna(t["nonreturn_lift"]) else f"×{t['nonreturn_lift']:.2f}"
-            rows.append(
-                f"<tr><td class='rk'>{i + 1}</td><td><b>{esc(t['theme'])}</b><span class='code'>{esc(t['code'])}</span></td><td class='num'>{int(t['posts'])}</td>"
-                f"<td><div class='bl'><div class='track'><div class='fr' style='width:{t['raw_share'] / mxs * 100:.1f}%'></div></div><span>{pct(t['raw_share'])}</span></div>"
-                f"<div class='bl'><div class='track'><div class='fc' style='width:{t['bias_corrected_share'] / mxs * 100:.1f}%'></div></div><span>{pct(t['bias_corrected_share'])}</span></div></td>"
-                f"<td class='num'>{pct(t['share_satisfied'])}</td><td class='num'>{pct(t['share_outside_app'])}</td><td class='num'>{lift}</td>"
-                f"<td>{esc(t['lever'])}</td><td><span class='chip {side_cls}'>{side_txt}</span></td><td class='num'><b>{t['score']:.3f}</b></td></tr>")
-        st.markdown("<div class='tbl'><table><tr><th>#</th><th>Theme</th><th>Mentions</th><th style='min-width:220px'>Share of reviews / customer reach</th>"
-                    "<th>Satisfied customers</th><th>Off-platform</th><th>Churn index</th><th>Repeat-booking lever</th><th>Status</th><th>Priority</th></tr>"
-                    + "".join(rows) + "</table></div>", unsafe_allow_html=True)
-
-with t2:
-    if not opps.empty and "name" in opps.columns:
-        last = opps["run_at"].astype(str).max() if "run_at" in opps.columns else None
-        o = opps[opps["run_at"].astype(str) == last] if last else opps
-        ids = set(pool_all["item_id"])
-        st.caption("Synthesised from the ranked themes. Every cited customer post is verified against the dataset; areas outside the project constraints are flagged.")
-        for _, r in o.iterrows():
-            cited = [x for x in str(r.get("evidence_item_ids", "")).split("|") if x]
-            ok = sum(x in ids for x in cited)
-            st.markdown(f"<div class='card'><div class='tt'>{esc(r.get('rank', ''))}. {esc(r['name'])}</div>"
-                        f"<p style='color:#CBD5E1;font-size:.88rem;margin:8px 0'>{esc(r.get('problem_statement', ''))}</p>"
-                        f"<span class='chip c-lev'>Lever: {esc(E.LEVER.get(r.get('metric_lever', ''), r.get('metric_lever', '')))}</span>"
-                        f"<span class='chip'>Themes: {esc(r.get('theme_codes', ''))}</span><span class='chip c-ok'>{ok}/{len(cited)} sources verified</span>"
-                        f"<div style='font-size:.78rem;color:#94A3B8;margin-top:8px'>Confidence: {esc(r.get('confidence', ''))}</div></div>", unsafe_allow_html=True)
-    else:
-        st.info("Opportunity areas will appear here once the synthesis has been published.")
-
-with t3:
-    def hbars(title, counts, cls):
-        mxv = max(counts.max(), 1)
-        items = "".join(f"<div class='hb'><span class='hl'>{esc(k)}</span><div class='track'><div class='{cls}' style='width:{v / mxv * 100:.1f}%'></div></div>"
-                        f"<span class='hv'>{int(v)}</span></div>" for k, v in counts.items())
-        return f"<div class='card'><div class='tt' style='margin-bottom:10px'>{esc(title)}</div>{items}</div>"
-
-    a, b = st.columns(2)
-    a.markdown(hbars("Data sources", pool_all["source"].map(lambda s: SRC_NAME.get(s, s)).value_counts(), "fc"), unsafe_allow_html=True)
-    b.markdown(hbars("Stated repeat behaviour", pool_all["repeat_status"].value_counts().drop("unknown", errors="ignore")
-                     .rename(index=lambda s: REPEAT_NAME.get(s, s)), "fv"), unsafe_allow_html=True)
-    st.markdown("""
-**Bias controls**
-
-Negative experiences are over-represented in public reviews. Reviews are sampled across every star rating and re-weighted to Urban Company’s actual rating mix; each theme is also measured among satisfied customers; no single author contributes more than three posts.
-
-Customers who simply stop booking rarely post. Posts that do not mention Urban Company (requests for a plumber on Reddit, DIY videos, alternative apps) are tracked separately as the off-platform signal and are always included when answering questions. Where this evidence is limited, findings are flagged and validated through customer interviews.
-
-**Approach**
-
-- **Collection:** App Store and Play Store reviews (sampled by rating), YouTube comments and Reddit threads; personal data removed and duplicates excluded.
-- **Theme framework:** themes identified from a representative sample and consolidated into a 28-theme framework after review.
-- **Classification:** every post classified by reason, repeat behaviour, alternatives used and expectations, with a supporting customer quote.
-- **Sizing and prioritisation:** themes counted, adjusted for rating bias and scored against the 90-day repeat-booking metric.
-- **Question answering:** responses draw only on the relevant posts and the computed figures; cited sources are verified.
-""")
-    st.caption("Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
-               "all cited sources checked. Data refreshes every 10 minutes."
-               + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
+                cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', '
