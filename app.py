@@ -112,6 +112,14 @@ div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
 .lg1{background:rgba(148,163,184,.55)}.lg2{background:linear-gradient(90deg,#2DD4BF,#818CF8)}
 .hn{font-size:.72rem;color:var(--dim);margin:-4px 0 8px 160px}.hf{font-size:.76rem;color:var(--muted);border-top:1px solid var(--line);margin-top:12px;padding-top:10px;line-height:1.5}
 .hb small{color:var(--dim);font-weight:500}.hb .hv{width:92px}
+.ppgrid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-bottom:26px;align-items:start}@media (max-width:1000px){.ppgrid{grid-template-columns:1fr}}
+.pp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.pp-sel{border:1px solid rgba(45,212,191,.55);box-shadow:0 0 0 1px rgba(45,212,191,.15),0 0 24px rgba(45,212,191,.08)}
+.pps{font-size:.8rem;color:var(--muted);margin-top:3px;line-height:1.45}.ppbars{margin:10px 0 2px}
+.hv2{width:110px;text-align:right;color:var(--ink);font-weight:700;font-size:.8rem}.hv2.muted{color:var(--dim);font-weight:500;flex:1;text-align:left}
+.c-sel{color:#0B1120;background:linear-gradient(135deg,#2DD4BF,#818CF8);border:none;font-weight:800}
+.c-run{color:#C7D2FE;border-color:rgba(129,140,248,.45);background:rgba(129,140,248,.10)}
+.decide ul{margin:10px 0 0 18px;padding:0;color:#CBD5E1;font-size:.86rem;line-height:1.55}.decide li{margin-bottom:8px}.decide b{color:var(--ink)}
 </style>""", unsafe_allow_html=True)
 
 esc = lambda s: html.escape(str(s if s is not None else ""))
@@ -224,6 +232,54 @@ with tab_over:
             f"<span style='font-size:1rem;color:#94A3B8'>returned</span></div><div class='n' style='color:#C7D2FE'>Lapsed customers are over-represented in public posts; validated through interviews</div></div>"
             "</div>", unsafe_allow_html=True)
 
+    # ---------------------------------------------------------------- customer pain points
+    pain_df = E.pain_point_stats(pool)
+    if not pain_df.empty and pain_df["public_posts"].sum() > 0:
+        mxp = max(pain_df["public_posts"].max(), 1)
+        prows = ""
+        ranked = pain_df.reset_index(drop=True)
+        runner = ranked[~ranked["focus"]].iloc[0]["id"] if (~ranked["focus"]).any() else None
+        FIX = {"yes": ("Addressable by a reminder", "c-ok"), "partial": ("Partly addressable", "c-mid"),
+               "no": ("Not addressable by a reminder", "c-bad")}
+        for i, r in ranked.iterrows():
+            badge = ("<span class='chip c-sel'>★ Selected focus</span>" if r["focus"] else
+                     ("<span class='chip c-run'>Runner-up</span>" if r["id"] == runner else ""))
+            fx_txt, fx_cls = FIX[r["fixable"]]
+            sv = r["survey"]
+            survey_bar = ("<span class='hv2 muted'>Not measured</span>" if sv is None or pd.isna(sv) else
+                          f"<div class='track'><div class='fv' style='width:{sv / E.SURVEY_BASE * 100:.1f}%'></div></div>"
+                          f"<span class='hv2'>{int(sv)} of {E.SURVEY_BASE} <small>({sv / E.SURVEY_BASE:.0%})</small></span>")
+            quotes = "".join(f"<div class='q'>“{esc(q.quote)}”<div class='m'>{esc(SRC_NAME.get(q.source, q.source))}"
+                             + (f" · <a href='{esc(q.url)}' target='_blank'>view source ↗</a>" if q.url else "") + "</div></div>"
+                             for q in E.pain_posts(pool, r["id"], 4).itertuples() if q.quote_verified == "yes" and q.quote)
+            prows += (f"<div class='pp{' pp-sel' if r['focus'] else ''}'><div class='row'><div style='display:flex;gap:12px'><div class='rank'>{i + 1}</div><div>"
+                      f"<div class='tt'>{esc(r['name'])}</div><div class='pps'>{esc(r['short'])}</div>"
+                      f"<div style='margin-top:6px'>{badge}<span class='chip {fx_cls}'>{fx_txt}</span></div></div></div></div>"
+                      f"<div class='ppbars'><div class='hb'><span class='hl'>Public posts</span><div class='track'><div class='fc' style='width:{r['public_posts'] / mxp * 100:.1f}%'></div></div>"
+                      f"<span class='hv2'>{int(r['public_posts'])} <small>({r['public_share']:.0%})</small></span></div>"
+                      f"<div class='hb'><span class='hl'>Survey (lapsed)</span>{survey_bar}</div></div>"
+                      f"<div class='mets'><span>Acted only after something broke <b>{int(r['reactive'])}</b></span><span>Lapsed in public posts <b>{int(r['lapsed'])}</b></span>"
+                      f"<span>Personas <b>{esc(r['personas'])}</b></span></div>"
+                      + (f"<details><summary>View customer quotes ▾</summary>{quotes}</details>" if quotes else "") + "</div>")
+        focus = ranked[ranked["focus"]].iloc[0]
+        other = ranked[ranked["id"] == runner].iloc[0] if runner else None
+        why = ""
+        if other is not None:
+            close = abs(focus["public_posts"] - other["public_posts"]) <= 0.3 * max(focus["public_posts"], other["public_posts"], 1)
+            why = ("<li>In public posts, <b>" + esc(focus["name"].lower()) + f"</b> and <b>{esc(other['name'].lower())}</b> are the two leading pain points "
+                   f"({int(focus['public_posts'])} vs {int(other['public_posts'])} posts)"
+                   + (", close enough that public data alone cannot separate them.</li>" if close else ".</li>")
+                   + (f"<li>The survey separates them: <b>{int(focus['survey'])} of {E.SURVEY_BASE}</b> lapsed customers named the first, "
+                      f"<b>{int(other['survey'])} of {E.SURVEY_BASE}</b> the second.</li>" if not pd.isna(focus["survey"]) and not pd.isna(other["survey"]) else "")
+                   + f"<li>{int(focus['reactive'])} of its public posts describe acting only once something broke, matching the survey: 13 of 28 customers with a pending job dealt with it only after it broke or got worse.</li>"
+                   "<li>It is not a quality problem: 17 of 19 lapsed customers rated their last service 4 or 5 stars.</li>"
+                   f"<li>It is the one a reminder can fix. {esc(other['why'])}</li>")
+        st.markdown("<div class='sec'><h2>Customer pain points</h2><p>The five reasons lapsed customers give for not booking again. Public posts are matched to each pain point; "
+                    f"survey figures are from the {E.SURVEY_BASE} lapsed customers among 30 surveyed (all services).</p></div>"
+                    f"<div class='ppgrid'><div>{prows}</div><div class='card decide'><div class='tt'>Why we focused on “{esc(focus['name'])}”</div>"
+                    f"<ul>{why}</ul><div class='focus' style='margin-top:10px'><b>Our response:</b> {esc(focus['why'])}</div></div></div>",
+                    unsafe_allow_html=True)
+
     # ---------------------------------------------------------------- main grid
     left, right = st.columns([1.3, 1], gap="large")
     with left:
@@ -280,7 +336,8 @@ with tab_over:
                                    f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td>"
                                    f"<td><span class='chip {SIDE_CHIP[r['within_brief']][1]}'>{SIDE_CHIP[r['within_brief']][0]}</span></td></tr>"
                                    for r in tbl[:5])
-                    body = "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
+                    body = "".join(f"<span class='chip c-run'>Pain point: {esc(E.PAIN_BY_ID[pid]['name'])}</span>" for pid in turn.get("pains", []))
+                    body += "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
                     if a.get("recommended_focus"):
                         body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
                     if rows:
@@ -296,8 +353,8 @@ with tab_over:
                         body += f"<div style='color:#FBBF24;font-size:.8rem;margin-top:6px'>{esc(turn['err'])}</div>"
                     st.markdown(f"<div class='ai'><div class='who'>Research assistant</div>{body or '—'}</div>", unsafe_allow_html=True)
 
-            suggestions = ["Why don’t satisfied customers book again?", "Who do people call for small repairs?",
-                           "What do customers expect after an AC service?", "Priority opportunities for salon services"]
+            suggestions = ["Why do customers put off home upkeep until it breaks?", "Why don’t satisfied customers book again?",
+                           "Why focus on upkeep reminders over slot timing?", "Who do people call for small repairs?"]
             clicked = None
             s1, s2 = st.columns(2)
             for j, s in enumerate(suggestions):
@@ -317,15 +374,20 @@ with tab_over:
                     st.session_state["last_call"] = time.time()
                     cat = "" if service == "All services" else service
                     picked, matched = E.retrieve(pool, question)
+                    pids = E.pain_points_for_question(question)
+                    if pids:
+                        extra = pd.concat([E.pain_posts(pool, pid) for pid in pids])
+                        picked = pd.concat([extra, picked]).drop_duplicates("item_id").head(30).reset_index(drop=True)
                     table = E.related_table(stats, picked)
                     fx = E.facts(pool, picked, matched)
+                    pain_txt = E.pain_context(E.pain_point_stats(pool), pids)
                     ans, err = None, None
                     if GROQ_KEY:
                         with st.spinner("Reviewing customer evidence…"):
-                            ans, err = cached_answer(question, cat, len(pool_all), MODEL, E.build_messages(question, cat, fx, table, picked))
+                            ans, err = cached_answer(question, cat, len(pool_all), MODEL, E.build_messages(question, cat, fx, table, picked, pain_txt))
                     else:
                         err = "Written answers are not enabled in this deployment. The related opportunity areas are shown."
-                    history.append(dict(q=question, cat=cat, ans=ans, err=err, table=table.to_dict("records"),
+                    history.append(dict(q=question, cat=cat, ans=ans, err=err, table=table.to_dict("records"), pains=pids,
                                         sources=[dict(id=r.item_id, src=r.source, url=r.url) for r in picked.itertuples()]))
                     st.rerun()
 
@@ -468,6 +530,6 @@ with t3:
 </div>
 """, unsafe_allow_html=True)
 
-    st.caption("Dashboard v3 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
+    st.caption("Dashboard v4 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
                "all cited sources checked. Data refreshes every 10 minutes."
                + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
