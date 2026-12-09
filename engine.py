@@ -184,10 +184,15 @@ SYSTEM = ("You are a product researcher answering questions about why Urban Comp
           "solutions must work from the customer side, with no discounts, coupons, memberships, pricing changes, or changes to how "
           "professionals are paid or managed; themes marked Outside brief are context, not recommendations. Most posts are UC app reviews, "
           "so never conclude what people usually do from how often UC appears; posts that do not mention UC are the only evidence of "
-          "behaviour outside the app. Say plainly when evidence is thin. Output only JSON.")
+          "behaviour outside the app. Say plainly when evidence is thin. "
+          "The product team's chosen problem is P1, home upkeep keeps losing to more urgent things (customers know a service is due but defer it "
+          "until something breaks, then call whoever is nearest). When pain-point context is given and the question relates to it, frame the answer "
+          "around that pain point: keep public-post evidence and survey evidence separate, use only the numbers given, and when relevant explain why "
+          "P1 was chosen over P2 (being at home for the slot): both lead the public evidence, the survey separates them, and only P1 can be "
+          "addressed by a timely reminder. Output only JSON.")
 
 
-def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame) -> list:
+def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame, pain: str = "") -> list:
     tbl = [dict(code=r.code, theme=r.theme, posts_in_question=int(r.posts_in_question), posts_total=int(r.posts),
                 bias_corrected_share=round(r.bias_corrected_share, 3), share_among_satisfied=round(r.share_satisfied, 3),
                 outside_app_share=round(r.share_outside_app, 3),
@@ -199,6 +204,7 @@ def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, 
     user = (f"QUESTION: {question}" + (f"\nCATEGORY FILTER: {category}" if category else "")
             + f"\nFACTS (computed, exact): {json.dumps(fx)}"
             + f"\nTHEME TABLE (computed): {json.dumps(tbl)}"
+            + (f"\nCUSTOMER PAIN POINTS (public posts matched to each pain point, next to the product team's survey of lapsed customers):\n{pain}" if pain else "")
             + f"\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
             + 'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
               'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
@@ -224,18 +230,18 @@ def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
         r = requests.post("https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": f"Bearer {api_key}"},
                           json=body, timeout=timeout)
     except requests.RequestException as e:
-        return None, f"Could not reach the AI service ({e.__class__.__name__}). The computed comparison above is still valid."
+        return None, f"The answer service is temporarily unavailable ({e.__class__.__name__}). The related opportunity areas are still shown."
     if r.status_code == 429:
-        return None, "The free AI allowance is busy. Wait about a minute and ask again; the computed comparison above is still valid."
+        return None, "High demand right now. Please try again in about a minute; the related opportunity areas are still shown."
     if r.status_code != 200:
-        return None, f"The AI service returned an error ({r.status_code}). The computed comparison above is still valid."
+        return None, f"The answer could not be generated (error {r.status_code}). The related opportunity areas are still shown."
     text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
     try:
         return parse_json(text), None
     except Exception:
         clean = re.sub(r"\s+", " ", re.sub(r'[{}\[\]"]', " ", text)).strip()
-        return ({"answer": [clean[:2500]], "caveats": ["Answer shown as plain text because the AI returned imperfect formatting."]}
-                if clean else None), (None if clean else "The AI returned an empty answer. Try again in a minute.")
+        return ({"answer": [clean[:2500]], "caveats": ["Answer shown in simplified format."]}
+                if clean else None), (None if clean else "No answer was generated. Please try again in a minute.")
 
 
 # ---------- helpers for the dashboard ----------
@@ -270,3 +276,97 @@ def theme_quotes(pool: pd.DataFrame, code: str, k: int = 3) -> list:
         if len(out) >= k:
             break
     return out
+
+
+# ---------- customer pain points (from the product requirements document) ----------
+# Public-data evidence is matched from the coded fields; survey figures come from the PRD's customer survey
+# (30 Urban Company customers, 19 of whom did not book again within 90 days). None = not measured in the survey.
+SURVEY_BASE = 19
+PAIN_POINTS = [
+    dict(id="P1", name="Home upkeep keeps losing to more urgent things",
+         short="People know a service is due, but work, travel and plans feel more pressing, so it slides until something breaks.",
+         codes=["R02", "R22", "R21"], need_modes=["avoided_deferred", "reactive_breakdown"],
+         pattern=r"postpon|put off|later|next week|forgot|remind|was due|overdue|broke|stopped working|not working|break ?down|urgent|busy",
+         survey=12, personas="4 of 6", fixable="yes", focus=True,
+         why="A timely reminder on WhatsApp, before the need turns urgent, with one tap to the right booking page."),
+    dict(id="P2", name="Being at home for the slot is hard",
+         short="Someone has to be home when the professional arrives; with changing office days, a fixed slot feels risky.",
+         codes=[], need_modes=[],
+         pattern=r"slot|be at home|stay home|whole day|half a day|office|leave work|reschedul|arriv\w* (?:late|early)|wait\w* for|timing|weekend",
+         survey=5, personas="1 of 6", fixable="no",
+         why="Needs flexible or shorter visit windows, which a reminder cannot change."),
+    dict(id="P3", name="Unsure the next visit will be as good",
+         short="A good first visit can feel like luck, so people hold back before rebooking or trying a new category.",
+         codes=["R08"], need_modes=[],
+         pattern=r"same (?:professional|person|guy|lady|partner)|consisten|luck|hit or miss|different (?:person|professional) every",
+         survey=None, personas="—", fixable="partial", why="Partly a trust issue tied to professional quality, outside the brief."),
+    dict(id="P4", name="For small jobs, the local person feels good enough",
+         short="The building’s plumber is already in their phone; the app feels like extra steps for a quick fix.",
+         codes=["R04", "R05", "R07", "R16"], need_modes=[],
+         pattern=r"local (?:plumber|electrician|guy|person)|watchman|society|neighbou?r|hardware (?:store|shop)|small job",
+         survey=None, personas="—", fixable="partial", why="A reminder helps little once the need is a quick, urgent fix."),
+    dict(id="P5", name="Picking the right service takes effort",
+         short="Each category has its own packages and add-ons; after a long day, choosing is one more decision.",
+         codes=["R03"], need_modes=[],
+         pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
+         survey=None, personas="—", fixable="partial", why="Partly helped: the most relevant option is shown first."),
+]
+PAIN_BY_ID = {p["id"]: p for p in PAIN_POINTS}
+
+
+def _hay(pool: pd.DataFrame) -> pd.Series:
+    return (pool["summary_en"] + " " + pool["quote"] + " " + pool["trigger"] + " " + pool["post_service_expectation"] + " "
+            + pool["emergent_reason"]).str.lower()
+
+
+def pain_mask(pool: pd.DataFrame, p: dict) -> pd.Series:
+    m = pool["need_mode"].isin(p["need_modes"]) | _hay(pool).str.contains(p["pattern"], regex=True)
+    if p["codes"]:
+        m = m | pool["reasons"].apply(lambda s: any(c in reasons_of(s) for c in p["codes"]))
+    return m
+
+
+def pain_point_stats(pool: pd.DataFrame) -> pd.DataFrame:
+    """Evidence for each PRD pain point: public mentions (with satisfied and lapsed counts) next to the survey result."""
+    rows, n = [], max(len(pool), 1)
+    for p in PAIN_POINTS:
+        sub = pool[pain_mask(pool, p)]
+        rows.append(dict(id=p["id"], name=p["name"], short=p["short"], focus=p.get("focus", False), fixable=p["fixable"], why=p["why"],
+                         public_posts=len(sub), public_share=len(sub) / n,
+                         satisfied=int(sub["experience_valence"].isin(["positive", "neutral", "mixed"]).sum()),
+                         lapsed=int(sub["repeat_status"].isin(["did_not_return", "used_alternative_instead"]).sum()),
+                         reactive=int((sub["need_mode"] == "reactive_breakdown").sum()),
+                         survey=p["survey"], survey_share=None if p["survey"] is None else p["survey"] / SURVEY_BASE, personas=p["personas"]))
+    df = pd.DataFrame(rows)
+    return df.sort_values(["public_posts"], ascending=False).reset_index(drop=True)
+
+
+PAIN_TRIGGERS = {"P1": r"forget|forgot|remind|later|postpon|delay|push|urgent|busy|due|upkeep|maintenance|break|broke|reactive|time to|right time|deep clean|ac servic",
+                 "P2": r"slot|at home|be home|office|schedul|timing|weekend|availability|wait",
+                 "P3": r"same professional|consisten|trust|as good|quality next|luck",
+                 "P4": r"local|small job|plumber|electrician|neighbou?r|society|watchman|quick fix",
+                 "P5": r"package|choose|choosing|which service|add-?on|confus|options"}
+
+
+def pain_points_for_question(question: str) -> list:
+    q = question.lower()
+    return [pid for pid, pat in PAIN_TRIGGERS.items() if re.search(pat, q)]
+
+
+def pain_posts(pool: pd.DataFrame, pid: str, k: int = 8) -> pd.DataFrame:
+    sub = pool[pain_mask(pool, PAIN_BY_ID[pid])].copy()
+    sub["_v"] = (sub["quote_verified"] == "yes").astype(int) + (sub["branded"] == "no").astype(int)
+    return sub.sort_values("_v", ascending=False).drop(columns="_v").head(k)
+
+
+def pain_context(stats_df: pd.DataFrame, pids: list) -> str:
+    """Compact text block about the pain points for the answer prompt."""
+    lines = []
+    for r in stats_df.itertuples():
+        if pids and r.id not in pids and not r.focus:
+            continue
+        sv = "not measured" if r.survey is None or pd.isna(r.survey) else f"{int(r.survey)} of {SURVEY_BASE} lapsed customers"
+        lines.append(f"{r.id} {r.name}{' [SELECTED FOCUS]' if r.focus else ''}: public posts {r.public_posts} "
+                     f"({r.public_share:.0%}; {r.reactive} describe acting only after something broke; {r.lapsed} lapsed); survey {sv}; "
+                     f"personas {r.personas}; addressable by the reminder bot: {r.fixable}.")
+    return "\n".join(lines)
