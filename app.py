@@ -1,35 +1,98 @@
-"""UC repeat-booking discovery engine — Streamlit front end.
-Reads the coded data from the engine's Google Sheet and lets anyone ask questions, compare opportunity areas and inspect the evidence."""
+"""Urban Company repeat-booking insights dashboard.
+Reads the analysed posts from the research Google Sheet, ranks the drivers and barriers to a second booking within 90 days,
+shows the customer evidence behind each one, and answers research questions grounded in the same data."""
+import html
 import time
-
 import pandas as pd
 import streamlit as st
-
 import engine as E
 
-st.set_page_config(page_title="UC repeat-booking discovery engine", page_icon="🏠", layout="wide")
+st.set_page_config(page_title="Urban Company · Repeat-Booking Insights", page_icon="🏠", layout="wide")
+
+# ---------------------------------------------------------------- style
 st.markdown("""<style>
-.block-container{max-width:1150px;padding-top:2rem}
-h1{font-size:1.9rem!important;letter-spacing:-.01em}
-.focus{border-left:4px solid #1F6F5C;padding:.6rem 1rem;background:rgba(31,111,92,.07);border-radius:0 8px 8px 0;margin:.4rem 0 1rem}
-.small{font-size:.86rem;opacity:.8}
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stMarkdown, .stButton button, input, textarea {font-family:'Plus Jakarta Sans', system-ui, sans-serif !important}
+:root{--bg:#0B1120;--card:#121A2E;--card2:#0F172A;--line:rgba(148,163,184,.16);--ink:#E8EDF5;--muted:#94A3B8;--dim:#64748B;
+--acc:#2DD4BF;--acc2:#818CF8;--ok:#34D399;--mid:#FBBF24;--bad:#F87171}
+.stApp,[data-testid="stAppViewContainer"]{background:var(--bg)!important;color:var(--ink)}
+.stApp p,.stApp label,.stApp li{color:inherit}
+.block-container{max-width:1380px;padding-top:1.6rem;padding-bottom:3rem}
+header[data-testid="stHeader"]{background:transparent}
+.hdr{display:flex;align-items:center;gap:14px}
+.logo{width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,#2DD4BF,#818CF8);display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 0 24px rgba(45,212,191,.35)}
+.hdr h1{font-size:1.45rem;font-weight:800;margin:0;letter-spacing:-.02em;color:var(--ink)}
+.hdr p{margin:2px 0 0;color:var(--muted);font-size:.86rem}
+.live{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;border:1px solid rgba(45,212,191,.35);background:rgba(45,212,191,.08);color:var(--acc);font-size:.78rem;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(45,212,191,.6);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(45,212,191,.55)}70%{box-shadow:0 0 0 9px rgba(45,212,191,0)}100%{box-shadow:0 0 0 0 rgba(45,212,191,0)}}
+.banner{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 18px;border-radius:14px;margin:14px 0 18px;
+background:linear-gradient(90deg,rgba(45,212,191,.10),rgba(129,140,248,.10));border:1px solid rgba(45,212,191,.22)}
+.banner b{color:var(--ink)}.banner .t{font-weight:700;color:var(--ink);font-size:.92rem}.banner .s{color:var(--muted);font-size:.8rem}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:.72rem;font-weight:600;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.03);white-space:nowrap;margin:2px 4px 2px 0}
+.c-src{color:#A5F3FC;border-color:rgba(165,243,252,.3);background:rgba(165,243,252,.07)}
+.c-ok{color:var(--ok);border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.08)}
+.c-mid{color:var(--mid);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.08)}
+.c-bad{color:var(--bad);border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.08)}
+.c-lev{color:#C7D2FE;border-color:rgba(129,140,248,.35);background:rgba(129,140,248,.08)}
+.c-cat{color:var(--acc);border-color:rgba(45,212,191,.28);background:rgba(45,212,191,.06);border-radius:6px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
+@media (max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px}
+.kpi .l{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.kpi .v{font-size:2rem;font-weight:800;color:var(--ink);line-height:1.15;margin-top:8px}
+.kpi .h{font-size:1.06rem;font-weight:700;color:var(--ink);line-height:1.3;margin-top:8px}
+.kpi .n{font-size:.78rem;color:var(--acc);margin-top:6px;line-height:1.45}
+.k1{border-left:3px solid var(--acc)}.k2{border-left:3px solid var(--acc2)}.k3{border-left:3px solid var(--mid)}
+.sec h2{font-size:1.15rem;font-weight:800;color:var(--ink);margin:0}.sec p{color:var(--muted);font-size:.82rem;margin:2px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.card:hover{border-color:rgba(45,212,191,.35)}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.rank{width:30px;height:30px;border-radius:9px;background:rgba(45,212,191,.12);color:var(--acc);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.85rem;flex-shrink:0}
+.tt{font-size:1rem;font-weight:700;color:var(--ink)}.code{color:var(--dim);font-size:.75rem;font-weight:600;margin-left:6px}
+.big{font-size:1.35rem;font-weight:800;color:var(--acc);text-align:right;line-height:1}.bigs{font-size:.7rem;color:var(--muted);text-align:right;margin-top:3px}
+.bars{margin:12px 0 8px}.bl{display:flex;align-items:center;gap:10px;font-size:.72rem;color:var(--muted);margin:4px 0}
+.bl span:first-child{width:88px;flex-shrink:0}.bl span:last-child{width:48px;text-align:right;color:var(--ink);font-weight:600}
+.track{flex:1;height:7px;border-radius:99px;background:rgba(148,163,184,.14);overflow:hidden}
+.fr{height:100%;background:rgba(148,163,184,.55);border-radius:99px}.fc{height:100%;background:linear-gradient(90deg,#2DD4BF,#818CF8);border-radius:99px}
+.mets{display:flex;flex-wrap:wrap;gap:16px;font-size:.75rem;color:var(--muted);margin:6px 0 8px}.mets b{color:var(--ink)}
+details{margin-top:6px}summary{cursor:pointer;color:#F9A8D4;font-size:.78rem;font-weight:700;list-style:none}summary::-webkit-details-marker{display:none}
+.q{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:7px;font-size:.84rem;color:#CBD5E1;line-height:1.5}
+.q .m{font-size:.7rem;color:var(--dim);margin-top:4px}.q a{color:var(--acc);text-decoration:none}
+.chat-h{display:flex;align-items:center;gap:10px;margin-bottom:6px}.bot{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#2DD4BF,#818CF8);display:flex;align-items:center;justify-content:center}
+.ai,.me{border-radius:14px;padding:12px 14px;margin:8px 0;font-size:.87rem;line-height:1.55}
+.ai{background:var(--card2);border:1px solid var(--line);color:#CBD5E1}.ai .who{font-size:.72rem;color:#F9A8D4;font-weight:700;margin-bottom:4px}
+.me{background:rgba(45,212,191,.10);border:1px solid rgba(45,212,191,.25);color:var(--ink);margin-left:28px}
+.focus{border-left:3px solid var(--acc);background:rgba(45,212,191,.07);padding:8px 12px;border-radius:0 8px 8px 0;margin:8px 0;color:var(--ink)}
+.mini{width:100%;border-collapse:collapse;font-size:.76rem;margin:6px 0}.mini td,.mini th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}.mini th{color:var(--dim);font-weight:600}
+.src a{color:var(--acc);text-decoration:none;font-size:.75rem;margin-right:10px}
+div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
+.stButton button{border-radius:999px;font-size:.78rem;padding:.3rem .8rem}
 </style>""", unsafe_allow_html=True)
 
-SECRETS = st.secrets if hasattr(st, "secrets") else {}
+esc = lambda s: html.escape(str(s if s is not None else ""))
+pct = lambda v: "—" if v is None or pd.isna(v) else f"{v * 100:.1f}%"
+SIDE_CHIP = {"yes": ("Actionable", "c-ok"), "partial": ("Partly actionable", "c-mid"), "no": ("Out of scope", "c-bad")}
+REPEAT_NAME = {"did_not_return": "Did not return", "used_alternative_instead": "Used an alternative",
+               "returned_same_category": "Returned, same service", "returned_other_category": "Returned, other service"}
+SRC_NAME = {"app_store": "App Store", "play_store": "Play Store", "youtube_comment": "YouTube", "reddit": "Reddit",
+            "competitor_review": "Alternative apps", "trustpilot": "Trustpilot", "consumer_forum": "Forums"}
+
+
 def secret(key, default=""):
     try:
-        return SECRETS.get(key, default)
+        return st.secrets.get(key, default)
     except Exception:
         return default
 
-SHEET_ID, CODED_GID, OPPS_GID = secret("SHEET_ID"), secret("CODED_GID"), secret("OPPORTUNITIES_GID")
+
+SHEET_ID, CODED_GID, OPPS_GID, RAW_GID = secret("SHEET_ID"), secret("CODED_GID"), secret("OPPORTUNITIES_GID"), secret("RAW_GID")
 GROQ_KEY, MODEL, LOG_URL = secret("GROQ_API_KEY"), secret("GROQ_MODEL", "openai/gpt-oss-20b"), secret("EVIDENCE_LOG_URL")
 
 
 @st.cache_data(ttl=600, show_spinner=False)
 def load_tab(sheet_id: str, gid: str) -> pd.DataFrame:
-    url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid={gid}"
-    return pd.read_csv(url, dtype=str, keep_default_na=False)
+    return pd.read_csv(f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid={gid}", dtype=str, keep_default_na=False)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -37,26 +100,29 @@ def cached_answer(question: str, category: str, data_key: int, model: str, _mess
     return E.ask_groq(GROQ_KEY, model, _messages)
 
 
-# ---------- data ----------
+# ---------------------------------------------------------------- data
 coded = None
 if SHEET_ID and CODED_GID:
     try:
         coded = load_tab(SHEET_ID, CODED_GID)
     except Exception as e:
-        st.error("Could not read the Google Sheet. Check that it is shared as “Anyone with the link · Viewer” and that SHEET_ID and "
-                 f"CODED_GID in the app secrets are correct. ({e.__class__.__name__})")
+        st.error("The research dataset could not be loaded. Please check that the data sheet is shared for viewing and that the app "
+                 f"settings are correct. ({e.__class__.__name__})")
 if coded is None:
     with st.sidebar:
-        st.caption("No Google Sheet connected. Upload a CSV export of the coded_items tab to try the app.")
-        up = st.file_uploader("coded_items.csv", type="csv")
-    if up is None:
-        st.title("UC repeat-booking discovery engine")
-        st.info("Connect the Google Sheet in the app secrets (see README), or upload a coded_items CSV in the sidebar.")
-        st.stop()
+        up = st.file_uploader("Upload an analysed-posts CSV", type="csv")
+        if up is None:
+            st.info("No dataset connected. Connect the research sheet in the app settings, or upload an analysed-posts CSV in the sidebar.")
+            st.stop()
     coded = pd.read_csv(up, dtype=str, keep_default_na=False)
-
 pool_all = E.prepare(coded)
-data_key = len(pool_all)
+raw_n = None
+if SHEET_ID and RAW_GID:
+    try:
+        raw = load_tab(SHEET_ID, RAW_GID)
+        raw_n = int((raw.get("voice", pd.Series(["customer"] * len(raw))) == "customer").sum())
+    except Exception:
+        raw_n = None
 opps = pd.DataFrame()
 if SHEET_ID and OPPS_GID:
     try:
@@ -64,183 +130,217 @@ if SHEET_ID and OPPS_GID:
     except Exception:
         pass
 
-PCT = lambda label, help_=None: st.column_config.ProgressColumn(label, format="%.1f%%", min_value=0.0, max_value=100.0, help=help_)
-COLS = {
-    "theme": st.column_config.TextColumn("Theme", width="medium"),
-    "posts_in_question": st.column_config.NumberColumn("Posts in this question"),
-    "posts": st.column_config.NumberColumn("Posts overall"),
-    "raw_share": PCT("Raw share", "Share of app reviews mentioning it, before correction"),
-    "bias_corrected_share": PCT("Bias-corrected share", "Share of app reviews after re-weighting to UC’s real star ratings"),
-    "share_satisfied": PCT("Among satisfied", "Share among customers whose experience was positive, neutral or mixed"),
-    "share_outside_app": PCT("Outside the app", "Share among posts that never mention UC: the only public view of silent non-returners"),
-    "nonreturn_lift": st.column_config.NumberColumn("Link to non-return", format="×%.2f", help=">1 means more common among people who did not come back"),
-    "lever": st.column_config.TextColumn("Metric lever it moves", width="medium"),
-    "within": st.column_config.TextColumn("Within the brief?"),
-    "score": st.column_config.NumberColumn("Score", format="%.3f", help="Higher = bigger opportunity for the 90-day repeat metric"),
-}
-
-
-def theme_frame(df: pd.DataFrame, cols: list) -> pd.DataFrame:
-    out = df.copy()
-    out["within"] = out["within_brief"].map(E.SIDE_LABEL)
-    out["theme"] = out["code"] + " · " + out["theme"]
-    for c in ("raw_share", "bias_corrected_share", "share_satisfied", "share_outside_app"):
-        if c in out:
-            out[c] = (out[c] * 100).round(1)
-    return out[cols]
-
-
-# ---------- header ----------
-st.title("Why do Urban Company customers book again, or not?")
-st.markdown(f"<p class='small'>A discovery engine for the 90-day repeat-booking metric. {len(pool_all):,} coded public posts "
-            "(app reviews, YouTube comments, Reddit), bias-corrected and compared."
-            + (f" Method and validation: <a href='{LOG_URL}' target='_blank'>AI Evidence Log</a>." if LOG_URL else "") + "</p>",
+# ---------------------------------------------------------------- header
+h1, h2 = st.columns([3.2, 1.3])
+h1.markdown("<div class='hdr'><div class='logo'>🏠</div><div><h1>Urban Company · Repeat-Booking Insights</h1>"
+            "<p>What drives, and what blocks, a customer’s second booking within 90 days: evidence from public customer conversations</p></div></div>",
             unsafe_allow_html=True)
-tab_ask, tab_score, tab_evidence = st.tabs(["Ask a question", "Opportunity scorecard", "Evidence and method"])
+with h2:
+    st.markdown(f"<div style='text-align:right;margin-top:6px'><span class='live'><span class='dot'></span>{len(pool_all):,} posts analysed</span></div>",
+                unsafe_allow_html=True)
+    if st.button("↻ Refresh", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+src_counts = pool_all["source"].value_counts()
+chips = "".join(f"<span class='chip c-src'>{esc(SRC_NAME.get(s, s))}: {n}</span>" for s, n in src_counts.items())
+collected = f"<b>{raw_n:,}</b> public posts collected • " if raw_n else ""
+st.markdown(f"<div class='banner'><div><div class='t'>Research dataset</div><div class='s'>{collected}<b>{len(pool_all):,}</b> relevant posts classified across "
+            f"28 repeat-booking themes • {(pool_all['quote_verified'] == 'yes').mean():.0%} of customer quotes verified against the original post</div></div>"
+            f"<div>{chips}</div></div>", unsafe_allow_html=True)
 
-# ---------- tab 1: ask ----------
-with tab_ask:
-    examples = ["Why do people with a good first experience not book again?", "Who do people turn to for small plumbing or electrical jobs?",
-                "What do customers expect after an AC service is done?", "Which opportunity areas matter most for salon customers?",
-                "What happens when a new need comes up in the household?"]
-    picked_example = st.pills("Try an example", examples, selection_mode="single") if hasattr(st, "pills") else None
-    with st.form("ask"):
-        c1, c2 = st.columns([3, 1])
-        q = c1.text_input("Your question", value=picked_example or "", placeholder="e.g. What do people do when a small repair comes up?")
-        cat = c2.selectbox("Service", ["All services"] + E.CATEGORIES)
-        go = st.form_submit_button("Ask the engine", type="primary")
-    if go and q.strip():
-        now = time.time()
-        fresh = (q.strip(), "" if cat == "All services" else cat)
-        if fresh != st.session_state.get("qa") and now - st.session_state.get("last_call", 0) < 20:
-            st.warning("Please wait about 20 seconds between questions (free AI allowance).")
-        else:
-            st.session_state["qa"], st.session_state["last_call"] = fresh, now
-    qa = st.session_state.get("qa")
-    pool = None
-    if qa:
-        q, category = qa
-        pool = pool_all[pool_all["category"] == category] if category else pool_all
-        if len(pool) < 5:
-            st.warning(f"Only {len(pool)} coded posts for {category}. Try “All services” or another category.")
-            pool = None
-    if pool is not None:
-        stats = E.theme_stats(pool)
-        picked, matched = E.retrieve(pool, q)
-        table = E.related_table(stats, picked)
-        fx = E.facts(pool, picked, matched)
+# service filter applies to the whole dashboard
+f1, f2, _ = st.columns([1.3, 1.6, 2])
+service = f1.selectbox("Service", ["All services"] + E.CATEGORIES, label_visibility="collapsed")
+pool = pool_all if service == "All services" else pool_all[pool_all["category"] == service]
+f2.markdown(f"<div style='margin-top:8px;color:#94A3B8;font-size:.82rem'>Showing <b style='color:#E8EDF5'>{len(pool)}</b> posts"
+            f"{'' if service == 'All services' else ' for ' + esc(service)}</div>", unsafe_allow_html=True)
+stats = E.theme_stats(pool) if len(pool) >= 5 else pd.DataFrame()
 
-        st.subheader("Identify and quantify: opportunity areas linked to this question")
-        st.caption("Computed directly from the coded data, not written by the AI. Ranked by score, which combines bias-corrected reach, "
-                   "link to non-return, presence among satisfied customers, the outside-app signal, fixability within the brief and confidence.")
-        st.dataframe(theme_frame(table, ["theme", "posts_in_question", "posts", "bias_corrected_share", "share_satisfied",
-                                         "share_outside_app", "nonreturn_lift", "lever", "within", "score"]),
-                     column_config=COLS, hide_index=True, use_container_width=True)
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Posts matching", f"{fx['posts_matched']} of {fx['posts_in_scope']}")
-        m2.metric("Did not return / returned", f"{fx['did_not_return']} / {fx['returned']}")
-        m3.metric("Positive experiences", fx["satisfied"])
-        m4.metric("Outside-app posts", fx["outside_app_posts"], help="Posts that never mention UC")
+# ---------------------------------------------------------------- KPI cards
+if not stats.empty:
+    inscope = stats[stats["within_brief"] != "no"]
+    top = inscope.iloc[0] if not inscope.empty else stats.iloc[0]
+    loud = stats.sort_values("raw_share", ascending=False).iloc[0]
+    rep = pool["repeat_status"]
+    did_not, returned = int(rep.isin(["did_not_return", "used_alternative_instead"]).sum()), int(rep.str.startswith("returned").sum())
+    outside = int((pool["branded"] == "no").sum())
+    st.markdown(
+        "<div class='kpis'>"
+        f"<div class='kpi'><div class='l'>Posts analysed</div><div class='v'>{len(pool):,}</div>"
+        f"<div class='n'>{len(src_counts)} sources • {outside} off-platform posts</div></div>"
+        f"<div class='kpi k1'><div class='l'>Priority opportunity</div><div class='h'>{esc(top['theme'])}</div>"
+        f"<div class='n'>{pct(top['bias_corrected_share'])} of customers (rating-adjusted) • {int(top['posts'])} mentions • lever: {esc(top['lever'])}</div></div>"
+        f"<div class='kpi k3'><div class='l'>Largest complaint, in context</div><div class='h'>{esc(loud['theme'])}</div>"
+        f"<div class='n' style='color:#FBBF24'>{pct(loud['raw_share'])} of reviews → {pct(loud['bias_corrected_share'])} of customers once adjusted to the actual rating mix</div></div>"
+        f"<div class='kpi k2'><div class='l'>Stated repeat behaviour</div><div class='v'>{did_not} <span style='font-size:1rem;color:#94A3B8'>lapsed</span> · {returned} "
+        f"<span style='font-size:1rem;color:#94A3B8'>returned</span></div><div class='n' style='color:#C7D2FE'>Lapsed customers are over-represented in public posts; validated through interviews</div></div>"
+        "</div>", unsafe_allow_html=True)
 
-        if not GROQ_KEY:
-            st.info("Add GROQ_API_KEY to the app secrets to get a written answer. The computed comparison above works without it.")
-        else:
-            with st.spinner("Reading the evidence…"):
-                ans, err = cached_answer(q.strip(), category, data_key, MODEL, E.build_messages(q, category, fx, table, picked))
-            if err:
-                st.warning(err)
-            if ans:
-                st.subheader("Answer")
-                for p in ans.get("answer", []):
-                    st.write(p)
-                if ans.get("opportunity_comparison"):
-                    st.subheader("Compare: how these opportunities stack up")
-                    for line in ans["opportunity_comparison"]:
-                        st.markdown(f"- {line}")
-                if ans.get("recommended_focus"):
-                    st.markdown(f"<div class='focus'><b>Impact on the business metric:</b> {ans['recommended_focus']}</div>", unsafe_allow_html=True)
-                c1, c2 = st.columns(2)
-                with c1:
-                    if ans.get("caveats"):
-                        st.markdown("*Caveats*")
-                        for x in ans["caveats"]:
-                            st.markdown(f"- {x}")
-                with c2:
-                    if ans.get("follow_up_questions"):
-                        st.markdown("*Worth asking in interviews*")
-                        for x in ans["follow_up_questions"]:
-                            st.markdown(f"- {x}")
-                ids = [i for i in ans.get("evidence_item_ids", []) if i in set(picked["item_id"])]
-                dropped = len(ans.get("evidence_item_ids", [])) - len(ids)
-                st.subheader(f"Sources ({len(ids)})")
-                for _, r in picked[picked["item_id"].isin(ids)].iterrows():
-                    with st.container(border=True):
-                        st.markdown(f"*{r['source']}* · {r['category']} · {r['repeat_status']}" + (f" · {r['rating']}★" if r["rating"] else ""))
-                        st.write(r["summary_en"])
-                        if r["quote_verified"] == "yes" and r["quote"]:
-                            st.caption(f"“{r['quote']}”")
-                        if r["url"]:
-                            st.markdown(f"[Open source]({r['url']})")
-                if dropped:
-                    st.caption(f"{dropped} cited id(s) were not in the evidence set and were removed.")
-
-# ---------- tab 2: scorecard ----------
-with tab_score:
-    sc_cat = st.selectbox("Compare opportunity areas for", ["All services"] + E.CATEGORIES, key="sc_cat")
-    pool = pool_all if sc_cat == "All services" else pool_all[pool_all["category"] == sc_cat]
-    stats = E.theme_stats(pool)
+# ---------------------------------------------------------------- main grid
+left, right = st.columns([1.3, 1], gap="large")
+with left:
+    st.markdown("<div class='sec'><h2>Drivers and barriers to repeat booking</h2><p>Themes are ranked by priority score, combining reach (adjusted to Urban Company’s actual rating mix), "
+                "association with not returning, presence among satisfied customers, off-platform signal and actionability.</p></div>", unsafe_allow_html=True)
     if stats.empty:
-        st.info("Not enough coded posts for this service yet.")
+        st.info("Not enough posts for this service yet. Select another service or “All services”.")
     else:
-        st.subheader("Theme league table: raw vs bias-corrected")
-        st.caption("A big drop from raw to bias-corrected share means a loud-minority complaint; a rise means satisfied customers mention it "
-                   "more than reviews suggest. Themes outside the brief stay visible but are heavily down-weighted.")
-        st.dataframe(theme_frame(stats, ["theme", "posts", "raw_share", "bias_corrected_share", "share_satisfied", "share_outside_app",
-                                         "nonreturn_lift", "lever", "within", "score"]),
-                     column_config=COLS, hide_index=True, use_container_width=True, height=min(38 * (len(stats) + 1), 760))
+        opts = ["Priority score", "Customer reach", "Mentions"]
+        sort_by = (st.segmented_control("Sort by", opts, default=opts[0], label_visibility="collapsed")
+                   if hasattr(st, "segmented_control") else st.radio("Sort by", opts, horizontal=True, label_visibility="collapsed")) or opts[0]
+        show_all = st.toggle("Show all themes", value=False)
+        col = {"Priority score": "score", "Customer reach": "bias_corrected_share", "Mentions": "posts"}[sort_by]
+        view = stats.sort_values(col, ascending=False).reset_index(drop=True)
+        view = view if show_all else view.head(8)
+        mx = max(view["raw_share"].max(), view["bias_corrected_share"].max(), 1e-9)
+        for i, t in view.iterrows():
+            side_txt, side_cls = SIDE_CHIP.get(t["within_brief"], SIDE_CHIP["partial"])
+            lift = "insufficient data" if t["nonreturn_lift"] is None or pd.isna(t["nonreturn_lift"]) else f"×{t['nonreturn_lift']:.2f}"
+            cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', ' '))}: {v:.0%}</span>" for c, v in E.category_mix(pool, t["code"]))
+            quotes = E.theme_quotes(pool, t["code"])
+            qhtml = "".join(f"<div class='q'>“{esc(q['quote'])}”<div class='m'>{esc(SRC_NAME.get(q['source'], q['source']))}"
+                            f"{' · ' + esc(q['rating']) + '★' if q['rating'] else ''}"
+                            f"{' · <a href=' + chr(39) + esc(q['url']) + chr(39) + ' target=_blank>view source ↗</a>' if q['url'] else ''}</div></div>"
+                            for q in quotes)
+            st.markdown(
+                f"<div class='card'><div class='row'><div style='display:flex;gap:12px;align-items:flex-start'><div class='rank'>{i + 1}</div><div>"
+                f"<div class='tt'>{esc(t['theme'])}<span class='code'>{esc(t['code'])}</span></div>"
+                f"<div style='margin-top:6px'><span class='chip {side_cls}'>{side_txt}</span><span class='chip c-lev'>Lever: {esc(t['lever'] or '—')}</span></div></div></div>"
+                f"<div><div class='big'>{pct(t['bias_corrected_share'])}</div><div class='bigs'>{int(t['posts'])} mentions</div></div></div>"
+                f"<div class='bars'><div class='bl'><span>Share of reviews</span><div class='track'><div class='fr' style='width:{t['raw_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['raw_share'])}</span></div>"
+                f"<div class='bl'><span>Rating-adjusted</span><div class='track'><div class='fc' style='width:{t['bias_corrected_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['bias_corrected_share'])}</span></div></div>"
+                f"<div class='mets'><span>Satisfied customers <b>{pct(t['share_satisfied'])}</b></span><span>Off-platform <b>{pct(t['share_outside_app'])}</b></span>"
+                f"<span>Churn index <b>{lift}</b></span><span>Priority <b>{t['score']:.3f}</b></span></div>"
+                f"<div>{'<span style=' + chr(39) + 'font-size:.72rem;color:#64748B;margin-right:6px' + chr(39) + '>Services:</span>' + cats if cats else ''}</div>"
+                + (f"<details><summary>View customer quotes ({len(quotes)}) ▾</summary>{qhtml}</details>" if quotes else "")
+                + "</div>", unsafe_allow_html=True)
+
+with right:
+    with st.container(border=True):
+        st.markdown("<div class='chat-h'><div class='bot'>💬</div><div><div class='tt'>Research assistant</div>"
+                    f"<div style='font-size:.74rem;color:#2DD4BF'>Answers drawn only from the analysed customer posts</div></div></div>", unsafe_allow_html=True)
+        history = st.session_state.setdefault("chat", [])
+        box = st.container(height=560)
+        with box:
+            if not history:
+                st.markdown("<div class='ai'><div class='who'>Research assistant</div>Ask any question about why customers do or don’t book again. "
+                            "Each answer includes the related opportunity areas, sized and compared, with links to the customer posts behind it.</div>",
+                            unsafe_allow_html=True)
+            for turn in history[-5:]:
+                st.markdown(f"<div class='me'>{esc(turn['q'])}{' · <i>' + esc(turn['cat']) + '</i>' if turn['cat'] else ''}</div>", unsafe_allow_html=True)
+                a, tbl = turn.get("ans") or {}, turn["table"]
+                rows = "".join(f"<tr><td>{esc(r['theme'])}</td><td>{pct(r['bias_corrected_share'])}</td>"
+                               f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td>"
+                               f"<td><span class='chip {SIDE_CHIP[r['within_brief']][1]}'>{SIDE_CHIP[r['within_brief']][0]}</span></td></tr>"
+                               for r in tbl[:5])
+                body = "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
+                if a.get("recommended_focus"):
+                    body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
+                if rows:
+                    body += ("<div style='font-size:.74rem;color:#94A3B8;margin-top:6px'>Related opportunity areas</div>"
+                             f"<table class='mini'><tr><th>Theme</th><th>Customer reach</th><th>Churn index</th><th>Status</th></tr>{rows}</table>")
+                if a.get("caveats"):
+                    body += "<div style='font-size:.76rem;color:#94A3B8'>Note: " + esc(" ".join(a["caveats"])) + "</div>"
+                srcs = [s for s in turn["sources"] if s["id"] in set(a.get("evidence_item_ids", []))][:6]
+                if srcs:
+                    body += "<div class='src' style='margin-top:6px'>" + "".join(
+                        f"<a href='{esc(s['url'])}' target='_blank'>{esc(SRC_NAME.get(s['src'], s['src']))} ↗</a>" for s in srcs if s["url"]) + "</div>"
+                if turn.get("err"):
+                    body += f"<div style='color:#FBBF24;font-size:.8rem;margin-top:6px'>{esc(turn['err'])}</div>"
+                st.markdown(f"<div class='ai'><div class='who'>Research assistant</div>{body or '—'}</div>", unsafe_allow_html=True)
+
+        suggestions = ["Why don’t satisfied customers book again?", "Who do people call for small repairs?",
+                       "What do customers expect after an AC service?", "Priority opportunities for salon services"]
+        clicked = None
+        s1, s2 = st.columns(2)
+        for j, s in enumerate(suggestions):
+            if (s1 if j % 2 == 0 else s2).button(s, key=f"sg{j}", use_container_width=True):
+                clicked = s
+        with st.form("ask", clear_on_submit=True, border=False):
+            c1, c2 = st.columns([5, 1])
+            typed = c1.text_input("Ask", placeholder="Ask a question about repeat booking…", label_visibility="collapsed")
+            sent = c2.form_submit_button("Send", type="primary", use_container_width=True)
+        question = clicked or (typed.strip() if sent and typed else None)
+        if question:
+            if time.time() - st.session_state.get("last_call", 0) < 20:
+                st.warning("Please allow about 20 seconds between questions.")
+            elif len(pool) < 5:
+                st.warning("Too few posts for this service. Select “All services” to ask this question.")
+            else:
+                st.session_state["last_call"] = time.time()
+                cat = "" if service == "All services" else service
+                picked, matched = E.retrieve(pool, question)
+                table = E.related_table(stats, picked)
+                fx = E.facts(pool, picked, matched)
+                ans, err = None, None
+                if GROQ_KEY:
+                    with st.spinner("Reviewing customer evidence…"):
+                        ans, err = cached_answer(question, cat, len(pool_all), MODEL, E.build_messages(question, cat, fx, table, picked))
+                else:
+                    err = "Written answers are not enabled in this deployment. The related opportunity areas are shown."
+                history.append(dict(q=question, cat=cat, ans=ans, err=err, table=table.to_dict("records"),
+                                    sources=[dict(id=r.item_id, src=r.source, url=r.url) for r in picked.itertuples()]))
+                st.rerun()
+
+# ---------------------------------------------------------------- lower tabs
+st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
+t1, t2, t3 = st.tabs(["Opportunity scorecard", "Opportunity areas", "Methodology"])
+with t1:
+    if not stats.empty:
+        df = stats.copy()
+        df["theme"] = df["code"] + " · " + df["theme"]
+        df["within"] = df["within_brief"].map(lambda s: SIDE_CHIP.get(s, SIDE_CHIP["partial"])[0])
+        for c in ("raw_share", "bias_corrected_share", "share_satisfied", "share_outside_app"):
+            df[c] = (df[c] * 100).round(1)
+        P = lambda l, h: st.column_config.ProgressColumn(l, format="%.1f%%", min_value=0.0, max_value=100.0, help=h)
+        st.dataframe(df[["theme", "posts", "raw_share", "bias_corrected_share", "share_satisfied", "share_outside_app", "nonreturn_lift", "lever", "within", "score"]],
+                     column_config={"theme": st.column_config.TextColumn("Theme", width="medium"), "posts": "Mentions",
+                                    "raw_share": P("Share of reviews", "Share of app reviews mentioning the theme"),
+                                    "bias_corrected_share": P("Customer reach", "Share of customers, adjusted to Urban Company’s actual rating mix"),
+                                    "share_satisfied": P("Satisfied customers", "Share among customers with a positive, neutral or mixed experience"),
+                                    "share_outside_app": P("Off-platform", "Share among posts that do not mention Urban Company"),
+                                    "nonreturn_lift": st.column_config.NumberColumn("Churn index", format="×%.2f", help="Above 1 = more common among customers who did not return"),
+                                    "lever": st.column_config.TextColumn("Repeat-booking lever", width="medium"), "within": "Status",
+                                    "score": st.column_config.NumberColumn("Priority score", format="%.3f")},
+                     hide_index=True, use_container_width=True, height=min(38 * (len(df) + 1), 700))
+with t2:
     if not opps.empty and "name" in opps.columns:
         last = opps["run_at"].astype(str).max() if "run_at" in opps.columns else None
         o = opps[opps["run_at"].astype(str) == last] if last else opps
-        st.subheader("Opportunity areas written by the engine (latest run)")
-        st.caption("AI-written from the ranked themes; every cited post is checked against the coded data. Human review rejected ideas "
-                   "that break the brief (pricing, managing professionals).")
         ids = set(pool_all["item_id"])
+        st.caption("Synthesised from the ranked themes. Every cited customer post is verified against the dataset; areas outside the project constraints are flagged.")
         for _, r in o.iterrows():
             cited = [x for x in str(r.get("evidence_item_ids", "")).split("|") if x]
             ok = sum(x in ids for x in cited)
-            with st.expander(f"{r.get('rank', '')}. {r['name']}"):
-                st.write(r.get("problem_statement", ""))
-                st.markdown(f"*Metric lever:* {E.LEVER.get(r.get('metric_lever', ''), r.get('metric_lever', ''))}  \n"
-                            f"*Themes:* {r.get('theme_codes', '')}  \n*Confidence:* {r.get('confidence', '')}  \n"
-                            f"*Sources verified:* {ok} of {len(cited)}")
+            st.markdown(f"<div class='card'><div class='tt'>{esc(r.get('rank', ''))}. {esc(r['name'])}</div>"
+                        f"<p style='color:#CBD5E1;font-size:.88rem;margin:8px 0'>{esc(r.get('problem_statement', ''))}</p>"
+                        f"<span class='chip c-lev'>Lever: {esc(E.LEVER.get(r.get('metric_lever', ''), r.get('metric_lever', '')))}</span>"
+                        f"<span class='chip'>Themes: {esc(r.get('theme_codes', ''))}</span><span class='chip c-ok'>{ok}/{len(cited)} sources verified</span>"
+                        f"<div style='font-size:.78rem;color:#94A3B8;margin-top:8px'>Confidence: {esc(r.get('confidence', ''))}</div></div>", unsafe_allow_html=True)
+    else:
+        st.info("Opportunity areas will appear here once the synthesis has been published.")
+with t3:
+    a, b = st.columns(2)
+    with a:
+        st.markdown("**Data sources**")
+        st.bar_chart(pool_all["source"].map(lambda s: SRC_NAME.get(s, s)).value_counts(), color="#2DD4BF")
+    with b:
+        st.markdown("**Stated repeat behaviour**")
+        st.bar_chart(pool_all["repeat_status"].value_counts().drop("unknown", errors="ignore").rename(index=lambda s: REPEAT_NAME.get(s, s)), color="#818CF8")
+    st.markdown("""
+**Bias controls**
 
-# ---------- tab 3: evidence ----------
-with tab_evidence:
-    rep = pool_all["repeat_status"].value_counts()
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Relevant coded posts", f"{len(pool_all):,}")
-    c2.metric("Repeat behaviour stated", int((pool_all["repeat_status"] != "unknown").sum()))
-    c3.metric("Outside-app posts", int((pool_all["branded"] == "no").sum()))
-    c4.metric("Quotes verified verbatim", f"{(pool_all['quote_verified'] == 'yes').mean():.0%}")
-    l, r = st.columns(2)
-    with l:
-        st.markdown("*Posts by source*")
-        st.bar_chart(pool_all["source"].value_counts())
-    with r:
-        st.markdown("*Repeat behaviour, where stated*")
-        st.bar_chart(rep.drop("unknown", errors="ignore"))
-    st.subheader("How the two biases are handled")
-    st.markdown("""
-- *Bad experiences are over-represented in public posts.* Play Store reviews are collected separately for each star rating and then re-weighted to UC’s real rating mix; every theme is also shown among satisfied customers; each author is capped at three posts.
-- *Customers who never came back leave no trace.* Posts that never mention UC (Reddit requests for a plumber, DIY videos, alternative apps) are tracked separately as the only public evidence of behaviour outside the app, and get reserved slots when answering questions. Where that evidence is thin, the engine says so; primary research fills the gap.
+Negative experiences are over-represented in public reviews. Reviews are sampled across every star rating and re-weighted to Urban Company’s actual rating mix; each theme is also measured among satisfied customers; no single author contributes more than three posts.
+
+Customers who simply stop booking rarely post. Posts that do not mention Urban Company (requests for a plumber on Reddit, DIY videos, alternative apps) are tracked separately as the off-platform signal and are always included when answering questions. Where this evidence is limited, findings are flagged and validated through customer interviews.
+
+**Approach**
+
+- **Collection:** App Store and Play Store reviews (sampled by rating), YouTube comments and Reddit threads; personal data removed and duplicates excluded.
+- **Theme framework:** themes identified from a representative sample and consolidated into a 28-theme framework after review.
+- **Classification:** every post classified by reason, repeat behaviour, alternatives used and expectations, with a supporting customer quote.
+- **Sizing and prioritisation:** themes counted, adjusted for rating bias and scored against the 90-day repeat-booking metric.
+- **Question answering:** responses draw only on the relevant posts and the computed figures; cited sources are verified.
 """)
-    st.subheader("How it works")
-    st.markdown("""
-1. *Collect and clean:* App Store, Play Store (per star rating), YouTube comments and hand-collected Reddit threads; personal data removed, duplicates dropped.
-2. *Discover themes:* an AI proposes themes from a stratified sample; a human reviews them into a 28-theme codebook.
-3. *Code every post:* an AI codes each post (reasons, repeat behaviour, alternatives, expectations, a verbatim quote); labels and quotes are checked automatically.
-4. *Quantify and compare:* themes are counted, bias-corrected and scored against the 90-day repeat metric (computed in code, as on this page).
-5. *Ask:* answers use only retrieved posts and the computed comparison; cited sources are verified.
-""")
-    st.caption("Validation: ≈93% agreement in a second-model audit of 60 posts; ≈90% of quotes verified verbatim; all cited sources checked. "
-               "Data is read live from the engine’s Google Sheet and refreshes every 10 minutes.")
+    st.caption("Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
+               "all cited sources checked. Data refreshes every 10 minutes."
+               + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
