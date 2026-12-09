@@ -1,12 +1,12 @@
 """UC repeat-booking discovery engine — Streamlit front end.
 Reads the coded data from the engine's Google Sheet and lets anyone ask questions, compare opportunity areas and inspect the evidence."""
 import time
- 
+
 import pandas as pd
 import streamlit as st
- 
+
 import engine as E
- 
+
 st.set_page_config(page_title="UC repeat-booking discovery engine", page_icon="🏠", layout="wide")
 st.markdown("""<style>
 .block-container{max-width:1150px;padding-top:2rem}
@@ -14,29 +14,29 @@ h1{font-size:1.9rem!important;letter-spacing:-.01em}
 .focus{border-left:4px solid #1F6F5C;padding:.6rem 1rem;background:rgba(31,111,92,.07);border-radius:0 8px 8px 0;margin:.4rem 0 1rem}
 .small{font-size:.86rem;opacity:.8}
 </style>""", unsafe_allow_html=True)
- 
+
 SECRETS = st.secrets if hasattr(st, "secrets") else {}
 def secret(key, default=""):
     try:
         return SECRETS.get(key, default)
     except Exception:
         return default
- 
+
 SHEET_ID, CODED_GID, OPPS_GID = secret("SHEET_ID"), secret("CODED_GID"), secret("OPPORTUNITIES_GID")
 GROQ_KEY, MODEL, LOG_URL = secret("GROQ_API_KEY"), secret("GROQ_MODEL", "openai/gpt-oss-20b"), secret("EVIDENCE_LOG_URL")
- 
- 
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def load_tab(sheet_id: str, gid: str) -> pd.DataFrame:
     url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid={gid}"
     return pd.read_csv(url, dtype=str, keep_default_na=False)
- 
- 
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def cached_answer(question: str, category: str, data_key: int, model: str, _messages: list):
     return E.ask_groq(GROQ_KEY, model, _messages)
- 
- 
+
+
 # ---------- data ----------
 coded = None
 if SHEET_ID and CODED_GID:
@@ -54,7 +54,7 @@ if coded is None:
         st.info("Connect the Google Sheet in the app secrets (see README), or upload a coded_items CSV in the sidebar.")
         st.stop()
     coded = pd.read_csv(up, dtype=str, keep_default_na=False)
- 
+
 pool_all = E.prepare(coded)
 data_key = len(pool_all)
 opps = pd.DataFrame()
@@ -63,7 +63,7 @@ if SHEET_ID and OPPS_GID:
         opps = load_tab(SHEET_ID, OPPS_GID)
     except Exception:
         pass
- 
+
 PCT = lambda label, help_=None: st.column_config.ProgressColumn(label, format="%.1f%%", min_value=0.0, max_value=100.0, help=help_)
 COLS = {
     "theme": st.column_config.TextColumn("Theme", width="medium"),
@@ -78,8 +78,8 @@ COLS = {
     "within": st.column_config.TextColumn("Within the brief?"),
     "score": st.column_config.NumberColumn("Score", format="%.3f", help="Higher = bigger opportunity for the 90-day repeat metric"),
 }
- 
- 
+
+
 def theme_frame(df: pd.DataFrame, cols: list) -> pd.DataFrame:
     out = df.copy()
     out["within"] = out["within_brief"].map(E.SIDE_LABEL)
@@ -88,8 +88,8 @@ def theme_frame(df: pd.DataFrame, cols: list) -> pd.DataFrame:
         if c in out:
             out[c] = (out[c] * 100).round(1)
     return out[cols]
- 
- 
+
+
 # ---------- header ----------
 st.title("Why do Urban Company customers book again, or not?")
 st.markdown(f"<p class='small'>A discovery engine for the 90-day repeat-booking metric. {len(pool_all):,} coded public posts "
@@ -97,7 +97,7 @@ st.markdown(f"<p class='small'>A discovery engine for the 90-day repeat-booking 
             + (f" Method and validation: <a href='{LOG_URL}' target='_blank'>AI Evidence Log</a>." if LOG_URL else "") + "</p>",
             unsafe_allow_html=True)
 tab_ask, tab_score, tab_evidence = st.tabs(["Ask a question", "Opportunity scorecard", "Evidence and method"])
- 
+
 # ---------- tab 1: ask ----------
 with tab_ask:
     examples = ["Why do people with a good first experience not book again?", "Who do people turn to for small plumbing or electrical jobs?",
@@ -129,7 +129,7 @@ with tab_ask:
         picked, matched = E.retrieve(pool, q)
         table = E.related_table(stats, picked)
         fx = E.facts(pool, picked, matched)
- 
+
         st.subheader("Identify and quantify: opportunity areas linked to this question")
         st.caption("Computed directly from the coded data, not written by the AI. Ranked by score, which combines bias-corrected reach, "
                    "link to non-return, presence among satisfied customers, the outside-app signal, fixability within the brief and confidence.")
@@ -141,7 +141,7 @@ with tab_ask:
         m2.metric("Did not return / returned", f"{fx['did_not_return']} / {fx['returned']}")
         m3.metric("Positive experiences", fx["satisfied"])
         m4.metric("Outside-app posts", fx["outside_app_posts"], help="Posts that never mention UC")
- 
+
         if not GROQ_KEY:
             st.info("Add GROQ_API_KEY to the app secrets to get a written answer. The computed comparison above works without it.")
         else:
@@ -183,7 +183,7 @@ with tab_ask:
                             st.markdown(f"[Open source]({r['url']})")
                 if dropped:
                     st.caption(f"{dropped} cited id(s) were not in the evidence set and were removed.")
- 
+
 # ---------- tab 2: scorecard ----------
 with tab_score:
     sc_cat = st.selectbox("Compare opportunity areas for", ["All services"] + E.CATEGORIES, key="sc_cat")
@@ -213,7 +213,7 @@ with tab_score:
                 st.markdown(f"*Metric lever:* {E.LEVER.get(r.get('metric_lever', ''), r.get('metric_lever', ''))}  \n"
                             f"*Themes:* {r.get('theme_codes', '')}  \n*Confidence:* {r.get('confidence', '')}  \n"
                             f"*Sources verified:* {ok} of {len(cited)}")
- 
+
 # ---------- tab 3: evidence ----------
 with tab_evidence:
     rep = pool_all["repeat_status"].value_counts()

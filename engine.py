@@ -3,10 +3,9 @@ import json
 import math
 import random
 import re
- 
 import pandas as pd
 import requests
- 
+
 # Real star-rating mix of UC's Play Store listing, used to undo the deliberate over-sampling of low ratings.
 TARGET = {"1": 0.04, "2": 0.01, "3": 0.02, "4": 0.06, "5": 0.87}
 ADDR = {"yes": 1.0, "partial": 0.6, "no": 0.15}
@@ -18,6 +17,7 @@ LEVER = {
     "booking_completes_cleanly": "Booking completes cleanly",
 }
 SIDE_LABEL = {"yes": "In scope", "partial": "Partly in scope", "no": "Outside brief"}
+
 # code: (label, within brief, metric lever, definition)
 CODEBOOK = {
     "R01": ("Needed rarely", "partial", "need_arises", "Service genuinely needed rarely, so no reason to rebook soon"),
@@ -57,8 +57,8 @@ CODED_COLS = ["item_id", "source", "branded", "rating", "url", "relevant", "cate
 STOP = set(("the a an and or of to in for on with what why how do does did is are was were who when which customers customer "
             "users user people they their them urban company uc service services book booking again get got not dont didnt never "
             "like would could should good bad first time").split())
- 
- 
+
+
 def prepare(coded: pd.DataFrame) -> pd.DataFrame:
     """Keep relevant, India-based, de-duplicated posts with every expected column present."""
     df = coded.copy()
@@ -68,20 +68,20 @@ def prepare(coded: pd.DataFrame) -> pd.DataFrame:
     df = df.fillna("").astype(str)
     df = df[(df["item_id"] != "") & (df["relevant"] == "yes") & (df["city_tier"] != "international")]
     return df.drop_duplicates("item_id").reset_index(drop=True)
- 
- 
+
+
 def reasons_of(s: str) -> list:
     return [x.strip() for x in str(s).split("|") if x.strip()]
- 
- 
+
+
 def _is_app(src: str) -> bool:
     return src in ("app_store", "play_store")
- 
- 
+
+
 def _is_non(rep: str) -> bool:
     return rep in ("did_not_return", "used_alternative_instead")
- 
- 
+
+
 def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     """Count, bias-correct and score every theme in the pool (same method as the n8n Stage 4)."""
     rows = pool.to_dict("records")
@@ -97,7 +97,7 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     w = {k: (target.get(k, 0) / (cnt.get(k, 0) / max(len(app), 1)) if cnt.get(k) else 0) for k in "12345"}
     for r in app:
         r["_w"] = w[str(int(round(float(r["rating"]))))]
- 
+
     def share(arr, code, weighted=False):
         num = den = 0.0
         for r in arr:
@@ -106,7 +106,7 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
             if code in r["_reasons"]:
                 num += ww
         return num / den if den else 0.0
- 
+
     nonneg = [r for r in rows if r["experience_valence"] in ("positive", "neutral", "mixed")]
     unbr = [r for r in rows if r["branded"] == "no"]
     known = [r for r in rows if r["repeat_status"] not in ("", "unknown")]
@@ -127,12 +127,14 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     mx = lambda c: max(df[c].max(), 1e-9)
     link = df["nonreturn_lift"].apply(lambda l: 0.5 if l is None or (isinstance(l, float) and math.isnan(l)) else min(l / 2, 1))
     conf = df["posts"].clip(upper=30) / 30 * (0.5 + 0.5 * df["verified"])
-    df["score"] = (0.30 * df["bias_corrected_share"] / mx("bias_corrected_share") + 0.25 * link
-                   + 0.25 * df["share_satisfied"] / mx("share_satisfied") + 0.20 * df["share_outside_app"] / mx("share_outside_app")) \
+    df["score"] = (0.30 * df["bias_corrected_share"] / mx("bias_corrected_share")
+                   + 0.25 * link
+                   + 0.25 * df["share_satisfied"] / mx("share_satisfied")
+                   + 0.20 * df["share_outside_app"] / mx("share_outside_app")) \
         * df["within_brief"].map(ADDR).fillna(0.6) * conf
     return df.sort_values("score", ascending=False).reset_index(drop=True)
- 
- 
+
+
 def retrieve(pool: pd.DataFrame, question: str, k: int = 25, reserve_outside: int = 8):
     """Find posts relevant to the question; reserve slots for posts that never mention UC."""
     terms = [t for t in re.split(r"[^a-z0-9]+", question.lower()) if len(t) > 2 and t not in STOP]
@@ -150,8 +152,8 @@ def retrieve(pool: pd.DataFrame, question: str, k: int = 25, reserve_outside: in
         extra = pool[~pool["item_id"].isin(picked["item_id"])].sample(n=min(15 - len(picked), len(pool) - len(picked)), random_state=1)
         picked = pd.concat([picked, extra])
     return picked.drop(columns=["_s"], errors="ignore").reset_index(drop=True), len(scored)
- 
- 
+
+
 def related_table(stats: pd.DataFrame, picked: pd.DataFrame, n: int = 6) -> pd.DataFrame:
     counts = {}
     for s in picked["reasons"]:
@@ -166,16 +168,16 @@ def related_table(stats: pd.DataFrame, picked: pd.DataFrame, n: int = 6) -> pd.D
     outside_codes = {c for s in picked.loc[picked["branded"] == "no", "reasons"] for c in reasons_of(s)}
     extra = t[t["code"].isin(outside_codes) & ~t["code"].isin(top["code"])].head(2)
     return pd.concat([top, extra]).reset_index(drop=True)
- 
- 
+
+
 def facts(pool: pd.DataFrame, picked: pd.DataFrame, matched: int) -> dict:
     rep = picked["repeat_status"]
     return dict(posts_in_scope=len(pool), posts_matched=matched, shown=len(picked),
                 did_not_return=int((rep == "did_not_return").sum()), returned=int(rep.str.startswith("returned").sum()),
                 used_alternative=int((rep == "used_alternative_instead").sum()),
                 satisfied=int((picked["experience_valence"] == "positive").sum()), outside_app_posts=int((picked["branded"] == "no").sum()))
- 
- 
+
+
 SYSTEM = ("You are a product researcher answering questions about why Urban Company customers do or do not book again within 90 days. "
           "Use ONLY the evidence and the computed theme table. Go beyond sentiment: name the opportunity areas, quantify them with the "
           "numbers given (never invent numbers), compare them, and say which metric lever each would move. Respect the constraint: "
@@ -183,8 +185,8 @@ SYSTEM = ("You are a product researcher answering questions about why Urban Comp
           "professionals are paid or managed; themes marked Outside brief are context, not recommendations. Most posts are UC app reviews, "
           "so never conclude what people usually do from how often UC appears; posts that do not mention UC are the only evidence of "
           "behaviour outside the app. Say plainly when evidence is thin. Output only JSON.")
- 
- 
+
+
 def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame) -> list:
     tbl = [dict(code=r.code, theme=r.theme, posts_in_question=int(r.posts_in_question), posts_total=int(r.posts),
                 bias_corrected_share=round(r.bias_corrected_share, 3), share_among_satisfied=round(r.share_satisfied, 3),
@@ -195,22 +197,24 @@ def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, 
     ev = [dict(id=r.item_id, src=r.source, cat=r.category, valence=r.experience_valence, repeat=r.repeat_status, reasons=r.reasons,
                summary=r.summary_en[:140], quote=r.quote[:140] if r.quote_verified == "yes" else "") for r in picked.itertuples()]
     user = (f"QUESTION: {question}" + (f"\nCATEGORY FILTER: {category}" if category else "")
-            + f"\nFACTS (computed, exact): {json.dumps(fx)}\nTHEME TABLE (computed): {json.dumps(tbl)}\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
-            'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
-            'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
-            '"follow_up_questions":["2 interview questions"]}')
+            + f"\nFACTS (computed, exact): {json.dumps(fx)}"
+            + f"\nTHEME TABLE (computed): {json.dumps(tbl)}"
+            + f"\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
+            + 'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
+              'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
+              '"follow_up_questions":["2 interview questions"]}')
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
- 
- 
+
+
 def parse_json(text: str):
     t = str(text)
     if "</think>" in t:
         t = t.split("</think>")[-1]
-    t = t.replace("" * 3 + "json", "").replace("" * 3, "").strip()
+    t = t.replace("`" * 3 + "json", "").replace("`" * 3, "").strip()
     s, e = min([i for i in (t.find("{"), t.find("[")) if i >= 0] or [0]), max(t.rfind("}"), t.rfind("]"))
     return json.loads(t[s:e + 1])
- 
- 
+
+
 def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
     """Returns (answer_dict, error_message). Never raises."""
     body = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 2500, "response_format": {"type": "json_object"}}
@@ -232,3 +236,37 @@ def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
         clean = re.sub(r"\s+", " ", re.sub(r'[{}\[\]"]', " ", text)).strip()
         return ({"answer": [clean[:2500]], "caveats": ["Answer shown as plain text because the AI returned imperfect formatting."]}
                 if clean else None), (None if clean else "The AI returned an empty answer. Try again in a minute.")
+
+
+# ---------- helpers for the dashboard ----------
+def posts_with(pool: pd.DataFrame, code: str) -> pd.DataFrame:
+    return pool[pool["reasons"].apply(lambda s: code in reasons_of(s))]
+
+
+def category_mix(pool: pd.DataFrame, code: str, k: int = 3) -> list:
+    """Real service mix of the posts tagged with a theme (unknown categories excluded)."""
+    cats = posts_with(pool, code)["category"]
+    cats = cats[~cats.isin(["", "unknown"])]
+    if cats.empty:
+        return []
+    vc = cats.value_counts(normalize=True).head(k)
+    return [(c, float(v)) for c, v in vc.items()]
+
+
+def theme_quotes(pool: pd.DataFrame, code: str, k: int = 3) -> list:
+    """Verified verbatim quotes for a theme, longest first, spread across sources."""
+    sub = posts_with(pool, code)
+    sub = sub[(sub["quote_verified"] == "yes") & (sub["quote"].str.len() >= 25)].copy()
+    if sub.empty:
+        return []
+    sub["_len"] = sub["quote"].str.len()
+    sub = sub.sort_values("_len", ascending=False)
+    out, seen_src = [], {}
+    for _, r in sub.iterrows():  # round-robin over sources so one source does not dominate
+        if seen_src.get(r["source"], 0) > len(out) // 2 and len(sub["source"].unique()) > 1:
+            continue
+        out.append(dict(quote=r["quote"], source=r["source"], url=r["url"], rating=r["rating"], repeat=r["repeat_status"]))
+        seen_src[r["source"]] = seen_src.get(r["source"], 0) + 1
+        if len(out) >= k:
+            break
+    return out
