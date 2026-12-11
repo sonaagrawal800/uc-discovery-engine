@@ -1,5 +1,4 @@
 """Analysis logic for the UC repeat-booking discovery engine (no Streamlit imports, so it can be tested on its own)."""
-
 import json
 import math
 import random
@@ -19,186 +18,51 @@ LEVER = {
     "booking_completes_cleanly": "Booking completes cleanly",
 }
 SIDE_LABEL = {"yes": "In scope", "partial": "Partly in scope", "no": "Outside brief"}
+
 # code: (label, within brief, metric lever, definition)
 CODEBOOK = {
     "R01": ("Needed rarely", "partial", "need_arises", "Service genuinely needed rarely, so no reason to rebook soon"),
-    "R02": (
-        "Unsure when next service is due",
-        "yes",
-        "need_recognised_and_acted_on",
-        "Does not know or track when the next service is due",
-    ),
-    "R03": (
-        "Does not think of UC for other needs",
-        "yes",
-        "uc_recalled_at_need",
-        "Did not think of UC for a different need",
-    ),
-    "R04": (
-        "Uses a known local person",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Goes to a known local person: building plumber, regular maid, local parlour",
-    ),
-    "R05": (
-        "Asks neighbours, society or a shop",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Asks neighbours, society WhatsApp group, family or a nearby shop",
-    ),
-    "R06": (
-        "Needed someone fast, no slot",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Needed someone fast; no slot available",
-    ),
-    "R07": (
-        "Job too small for an app",
-        "yes",
-        "uc_chosen_over_alternatives",
-        "Job felt too small to book through an app",
-    ),
-    "R08": (
-        "Wants the same professional",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Wants the same professional, or trusts a person more than the platform",
-    ),
-    "R09": (
-        "Price or value perception",
-        "no",
-        "uc_chosen_over_alternatives",
-        "Expensive vs local, prices rose, hidden charges",
-    ),
-    "R10": (
-        "Quality or skill failure",
-        "no",
-        "booking_completes_cleanly",
-        "Poor or incomplete work, untrained professional",
-    ),
-    "R11": (
-        "Cancellation or no-show",
-        "no",
-        "booking_completes_cleanly",
-        "Cancelled at short notice or nobody arrived",
-    ),
-    "R12": (
-        "On-site scope dispute or upsell",
-        "partial",
-        "booking_completes_cleanly",
-        "Out of scope on arrival, extra money or parts demanded",
-    ),
-    "R13": (
-        "Trust, safety, identity",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Safety worries, or a different person arrived than shown",
-    ),
-    "R14": (
-        "Booking or app friction",
-        "yes",
-        "booking_completes_cleanly",
-        "OTP, location, payment, slow or confusing flow",
-    ),
-    "R15": (
-        "Stuck with chatbot support",
-        "partial",
-        "booking_completes_cleanly",
-        "No human to resolve a cancellation, refund or complaint",
-    ),
-    "R16": (
-        "Did it themselves or staff did",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Did it themselves or household staff or family handled it",
-    ),
-    "R17": (
-        "Landlord or society handles it",
-        "no",
-        "need_arises",
-        "Landlord, builder or society maintenance takes care of it",
-    ),
+    "R02": ("Unsure when next service is due", "yes", "need_recognised_and_acted_on", "Does not know or track when the next service is due"),
+    "R03": ("Does not think of UC for other needs", "yes", "uc_recalled_at_need", "Did not think of UC for a different need"),
+    "R04": ("Uses a known local person", "partial", "uc_chosen_over_alternatives", "Goes to a known local person: building plumber, regular maid, local parlour"),
+    "R05": ("Asks neighbours, society or a shop", "partial", "uc_chosen_over_alternatives", "Asks neighbours, society WhatsApp group, family or a nearby shop"),
+    "R06": ("Needed someone fast, no slot", "partial", "uc_chosen_over_alternatives", "Needed someone fast; no slot available"),
+    "R07": ("Job too small for an app", "yes", "uc_chosen_over_alternatives", "Job felt too small to book through an app"),
+    "R08": ("Wants the same professional", "partial", "uc_chosen_over_alternatives", "Wants the same professional, or trusts a person more than the platform"),
+    "R09": ("Price or value perception", "no", "uc_chosen_over_alternatives", "Expensive vs local, prices rose, hidden charges"),
+    "R10": ("Quality or skill failure", "no", "booking_completes_cleanly", "Poor or incomplete work, untrained professional"),
+    "R11": ("Cancellation or no-show", "no", "booking_completes_cleanly", "Cancelled at short notice or nobody arrived"),
+    "R12": ("On-site scope dispute or upsell", "partial", "booking_completes_cleanly", "Out of scope on arrival, extra money or parts demanded"),
+    "R13": ("Trust, safety, identity", "partial", "uc_chosen_over_alternatives", "Safety worries, or a different person arrived than shown"),
+    "R14": ("Booking or app friction", "yes", "booking_completes_cleanly", "OTP, location, payment, slow or confusing flow"),
+    "R15": ("Stuck with chatbot support", "partial", "booking_completes_cleanly", "No human to resolve a cancellation, refund or complaint"),
+    "R16": ("Did it themselves or staff did", "partial", "uc_chosen_over_alternatives", "Did it themselves or household staff or family handled it"),
+    "R17": ("Landlord or society handles it", "no", "need_arises", "Landlord, builder or society maintenance takes care of it"),
     "R18": ("Life change", "partial", "need_arises", "Moved, travel, guests left, festival over"),
     "R19": ("Rebooked out of habit", "yes", "uc_recalled_at_need", "Rebooked because it became routine"),
     "R20": ("Came back for another service", "yes", "uc_recalled_at_need", "Came back for a different service"),
-    "R21": (
-        "Expected follow-up after the job",
-        "yes",
-        "need_recognised_and_acted_on",
-        "Expected advice, next-due date or follow-up that did not come",
-    ),
-    "R22": (
-        "Finds planning tiring, defers",
-        "yes",
-        "need_recognised_and_acted_on",
-        "Finds planning home tasks tiring; defers",
-    ),
+    "R21": ("Expected follow-up after the job", "yes", "need_recognised_and_acted_on", "Expected advice, next-due date or follow-up that did not come"),
+    "R22": ("Finds planning tiring, defers", "yes", "need_recognised_and_acted_on", "Finds planning home tasks tiring; defers"),
     "R23": ("Service caused damage", "no", "booking_completes_cleanly", "Service caused damage"),
     "R24": ("Late or rushed job", "no", "booking_completes_cleanly", "Very late or rushed through the job"),
-    "R25": (
-        "Warranty or follow-up friction",
-        "partial",
-        "booking_completes_cleanly",
-        "Problem returned; warranty hard to claim",
-    ),
-    "R26": (
-        "Not available in area or not listed",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Not available in area, or service not listed",
-    ),
-    "R27": (
-        "Needs regular help, one-off bookings do not fit",
-        "partial",
-        "uc_chosen_over_alternatives",
-        "Needs regular help; one-off bookings do not fit",
-    ),
+    "R25": ("Warranty or follow-up friction", "partial", "booking_completes_cleanly", "Problem returned; warranty hard to claim"),
+    "R26": ("Not available in area or not listed", "partial", "uc_chosen_over_alternatives", "Not available in area, or service not listed"),
+    "R27": ("Needs regular help, one-off bookings do not fit", "partial", "uc_chosen_over_alternatives", "Needs regular help; one-off bookings do not fit"),
 }
 CATEGORIES = [
-    "home_cleaning",
-    "bathroom_kitchen_cleaning",
-    "sofa_carpet_cleaning",
-    "pest_control",
-    "ac_appliance_repair",
-    "ro_water_purifier",
-    "plumbing",
-    "electrical",
-    "carpentry",
-    "painting_waterproofing",
-    "salon_women",
-    "salon_men",
-    "spa_massage",
-    "instahelp",
-    "smart_home_install",
-    "multiple",
+    "home_cleaning", "bathroom_kitchen_cleaning", "sofa_carpet_cleaning", "pest_control", "ac_appliance_repair",
+    "ro_water_purifier", "plumbing", "electrical", "carpentry", "painting_waterproofing", "salon_women", "salon_men",
+    "spa_massage", "instahelp", "smart_home_install", "multiple",
 ]
 CODED_COLS = [
-    "item_id",
-    "source",
-    "branded",
-    "rating",
-    "url",
-    "relevant",
-    "category",
-    "city_tier",
-    "need_mode",
-    "experience_valence",
-    "repeat_status",
-    "reasons",
-    "emergent_reason",
-    "alternatives",
-    "post_service_expectation",
-    "trigger",
-    "summary_en",
-    "quote",
-    "quote_verified",
+    "item_id", "source", "branded", "rating", "url", "relevant", "category", "city_tier", "need_mode", "experience_valence",
+    "repeat_status", "reasons", "emergent_reason", "alternatives", "post_service_expectation", "trigger", "summary_en",
+    "quote", "quote_verified",
 ]
 STOP = set(
-    (
-        "the a an and or of to in for on with what why how do does did is are was were who when which customers customer "
-        "users user people they their them urban company uc service services book booking again get got not dont didnt never "
-        "like would could should good bad first time"
-    ).split()
+    "the a an and or of to in for on with what why how do does did is are was were who when which customers customer "
+    "users user people they their them urban company uc service services book booking again get got not dont didnt never "
+    "like would could should good bad first time".split()
 )
 
 
@@ -232,6 +96,7 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
         return pd.DataFrame()
     for r in rows:
         r["_reasons"] = reasons_of(r["reasons"])
+
     app = [r for r in rows if _is_app(r["source"]) and r["rating"] not in ("", "nan")]
     cnt = {}
     for r in app:
@@ -255,33 +120,21 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     known = [r for r in rows if r["repeat_status"] not in ("", "unknown")]
     base_non = sum(_is_non(r["repeat_status"]) for r in known) / max(len(known), 1)
     codes = sorted({c for r in rows for c in r["_reasons"] if c != "R99"})
+
     out = []
     for code in codes:
         with_t = [r for r in rows if code in r["_reasons"]]
         kn = [r for r in with_t if r["repeat_status"] not in ("", "unknown")]
-        lift = (
-            (sum(_is_non(r["repeat_status"]) for r in kn) / len(kn)) / base_non
-            if len(kn) >= 5 and base_non > 0
-            else None
-        )
+        lift = (sum(_is_non(r["repeat_status"]) for r in kn) / len(kn)) / base_non if len(kn) >= 5 and base_non > 0 else None
         ver = sum(r["quote_verified"] == "yes" for r in with_t) / max(len(with_t), 1)
         label, side, lever, definition = CODEBOOK.get(code, (code, "partial", "", ""))
-        out.append(
-            dict(
-                code=code,
-                theme=label,
-                within_brief=side,
-                lever=LEVER.get(lever, ""),
-                definition=definition,
-                posts=len(with_t),
-                raw_share=share(app, code),
-                bias_corrected_share=share(app, code, True),
-                share_satisfied=share(nonneg, code),
-                share_outside_app=share(unbr, code),
-                nonreturn_lift=lift,
-                verified=ver,
-            )
-        )
+        out.append(dict(
+            code=code, theme=label, within_brief=side, lever=LEVER.get(lever, ""), definition=definition,
+            posts=len(with_t), raw_share=share(app, code), bias_corrected_share=share(app, code, True),
+            share_satisfied=share(nonneg, code), share_outside_app=share(unbr, code), nonreturn_lift=lift,
+            verified=ver,
+        ))
+
     df = pd.DataFrame(out)
     mx = lambda c: max(df[c].max(), 1e-9)
     link = df["nonreturn_lift"].apply(
@@ -289,15 +142,11 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     )
     conf = df["posts"].clip(upper=30) / 30 * (0.5 + 0.5 * df["verified"])
     df["score"] = (
-        (
-            0.30 * df["bias_corrected_share"] / mx("bias_corrected_share")
-            + 0.25 * link
-            + 0.25 * df["share_satisfied"] / mx("share_satisfied")
-            + 0.20 * df["share_outside_app"] / mx("share_outside_app")
-        )
-        * df["within_brief"].map(ADDR).fillna(0.6)
-        * conf
-    )
+        0.30 * df["bias_corrected_share"] / mx("bias_corrected_share")
+        + 0.25 * link
+        + 0.25 * df["share_satisfied"] / mx("share_satisfied")
+        + 0.20 * df["share_outside_app"] / mx("share_outside_app")
+    ) * df["within_brief"].map(ADDR).fillna(0.6) * conf
     return df.sort_values("score", ascending=False).reset_index(drop=True)
 
 
@@ -306,28 +155,13 @@ def retrieve(pool: pd.DataFrame, question: str, k: int = 25, reserve_outside: in
     terms = [t for t in re.split(r"[^a-z0-9]+", question.lower()) if len(t) > 2 and t not in STOP]
     stems = [t[:5] if len(t) > 6 else t for t in terms]
     hay = (
-        pool["summary_en"]
-        + " "
-        + pool["quote"]
-        + " "
-        + pool["reasons"]
-        + " "
-        + pool["emergent_reason"]
-        + " "
-        + pool["alternatives"]
-        + " "
-        + pool["post_service_expectation"]
-        + " "
-        + pool["trigger"]
-        + " "
-        + pool["category"]
-        + " "
-        + pool["need_mode"]
-        + " "
-        + pool["repeat_status"]
+        pool["summary_en"] + " " + pool["quote"] + " " + pool["reasons"] + " " + pool["emergent_reason"] + " "
+        + pool["alternatives"] + " " + pool["post_service_expectation"] + " " + pool["trigger"] + " "
+        + pool["category"] + " " + pool["need_mode"] + " " + pool["repeat_status"]
     ).str.lower()
     score = (
-        sum(hay.str.contains(s, regex=False).astype(int) for s in stems) if stems else pd.Series(0, index=pool.index)
+        sum(hay.str.contains(s, regex=False).astype(int) for s in stems)
+        if stems else pd.Series(0, index=pool.index)
     )
     score = score + ((score > 0) & (pool["quote_verified"] == "yes")) * 0.5
     scored = pool.assign(_s=score)[score > 0].sort_values("_s", ascending=False)
@@ -361,11 +195,8 @@ def related_table(stats: pd.DataFrame, picked: pd.DataFrame, n: int = 6) -> pd.D
 def facts(pool: pd.DataFrame, picked: pd.DataFrame, matched: int) -> dict:
     rep = picked["repeat_status"]
     return dict(
-        posts_in_scope=len(pool),
-        posts_matched=matched,
-        shown=len(picked),
-        did_not_return=int((rep == "did_not_return").sum()),
-        returned=int(rep.str.startswith("returned").sum()),
+        posts_in_scope=len(pool), posts_matched=matched, shown=len(picked),
+        did_not_return=int((rep == "did_not_return").sum()), returned=int(rep.str.startswith("returned").sum()),
         used_alternative=int((rep == "used_alternative_instead").sum()),
         satisfied=int((picked["experience_valence"] == "positive").sum()),
         outside_app_posts=int((picked["branded"] == "no").sum()),
@@ -388,48 +219,32 @@ SYSTEM = (
 )
 
 
-def build_messages(
-    question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame, pain: str = ""
-) -> list:
+def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame, pain: str = "") -> list:
     tbl = [
         dict(
-            code=r.code,
-            theme=r.theme,
-            posts_in_question=int(r.posts_in_question),
-            posts_total=int(r.posts),
-            bias_corrected_share=round(r.bias_corrected_share, 3),
-            share_among_satisfied=round(r.share_satisfied, 3),
+            code=r.code, theme=r.theme, posts_in_question=int(r.posts_in_question), posts_total=int(r.posts),
+            bias_corrected_share=round(r.bias_corrected_share, 3), share_among_satisfied=round(r.share_satisfied, 3),
             outside_app_share=round(r.share_outside_app, 3),
-            nonreturn_lift=(
-                None if r.nonreturn_lift is None or pd.isna(r.nonreturn_lift) else round(r.nonreturn_lift, 2)
-            ),
-            within_brief=SIDE_LABEL.get(r.within_brief, r.within_brief),
-            metric_lever=r.lever,
-            score=round(r.score, 3),
+            nonreturn_lift=None if r.nonreturn_lift is None or pd.isna(r.nonreturn_lift) else round(r.nonreturn_lift, 2),
+            within_brief=SIDE_LABEL.get(r.within_brief, r.within_brief), metric_lever=r.lever, score=round(r.score, 3),
         )
         for r in table.itertuples()
     ]
     ev = [
         dict(
-            id=r.item_id,
-            src=r.source,
-            cat=r.category,
-            valence=r.experience_valence,
-            repeat=r.repeat_status,
-            reasons=r.reasons,
-            summary=r.summary_en[:140],
-            quote=r.quote[:140] if r.quote_verified == "yes" else "",
+            id=r.item_id, src=r.source, cat=r.category, valence=r.experience_valence, repeat=r.repeat_status,
+            reasons=r.reasons, summary=r.summary_en[:140], quote=r.quote[:140] if r.quote_verified == "yes" else "",
         )
         for r in picked.itertuples()
     ]
     user = (
         f"QUESTION: {question}"
         + (f"\nCATEGORY FILTER: {category}" if category else "")
-        + f"\nFACTS (computed, exact): {json.dumps(fx)}\nTHEME TABLE (computed): {json.dumps(tbl)}"
+        + f"\nFACTS (computed, exact): {json.dumps(fx)}"
+        + f"\nTHEME TABLE (computed): {json.dumps(tbl)}"
         + (
             f"\nCUSTOMER PAIN POINTS (public posts matched to each pain point, next to the product team's survey of lapsed customers):\n{pain}"
-            if pain
-            else ""
+            if pain else ""
         )
         + f"\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
         'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
@@ -444,17 +259,15 @@ def parse_json(text: str):
     if "</think>" in t:
         t = t.split("</think>")[-1]
     t = t.replace("`" * 3 + "json", "").replace("`" * 3, "").strip()
-    s, e = min([i for i in (t.find("{"), t.find("[")) if i >= 0] or [0]), max(t.rfind("}"), t.rfind("]"))
-    return json.loads(t[s : e + 1])
+    s = min([i for i in (t.find("{"), t.find("[")) if i >= 0] or [0])
+    e = max(t.rfind("}"), t.rfind("]"))
+    return json.loads(t[s:e + 1])
 
 
 def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
     """Returns (answer_dict, error_message). Never raises."""
     body = {
-        "model": model,
-        "messages": messages,
-        "temperature": 0.2,
-        "max_tokens": 2500,
+        "model": model, "messages": messages, "temperature": 0.2, "max_tokens": 2500,
         "response_format": {"type": "json_object"},
     }
     if "gpt-oss" in model:
@@ -463,32 +276,22 @@ def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
         r = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},
-            json=body,
-            timeout=timeout,
+            json=body, timeout=timeout,
         )
     except requests.RequestException as e:
-        return (
-            None,
-            f"The answer service is temporarily unavailable ({e.__class__.__name__}). The related opportunity areas are still shown.",
-        )
+        return None, f"The answer service is temporarily unavailable ({e.__class__.__name__}). The related opportunity areas are still shown."
     if r.status_code == 429:
-        return (
-            None,
-            "High demand right now. Please try again in about a minute; the related opportunity areas are still shown.",
-        )
+        return None, "High demand right now. Please try again in about a minute; the related opportunity areas are still shown."
     if r.status_code != 200:
-        return (
-            None,
-            f"The answer could not be generated (error {r.status_code}). The related opportunity areas are still shown.",
-        )
+        return None, f"The answer could not be generated (error {r.status_code}). The related opportunity areas are still shown."
     text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
     try:
         return parse_json(text), None
     except Exception:
         clean = re.sub(r"\s+", " ", re.sub(r'[{}\[\]"]', " ", text)).strip()
-        return ({"answer": [clean[:2500]], "caveats": ["Answer shown in simplified format."]} if clean else None), (
-            None if clean else "No answer was generated. Please try again in a minute."
-        )
+        return (
+            {"answer": [clean[:2500]], "caveats": ["Answer shown in simplified format."]} if clean else None
+        ), (None if clean else "No answer was generated. Please try again in a minute.")
 
 
 # ---------- helpers for the dashboard ----------
@@ -515,12 +318,11 @@ def theme_quotes(pool: pd.DataFrame, code: str, k: int = 3) -> list:
     sub["_len"] = sub["quote"].str.len()
     sub = sub.sort_values("_len", ascending=False)
     out, seen_src = [], {}
-    for _, r in sub.iterrows():  # round-robin over sources so one source does not dominate
+    for _, r in sub.iterrows():
+        # round-robin over sources so one source does not dominate
         if seen_src.get(r["source"], 0) > len(out) // 2 and len(sub["source"].unique()) > 1:
             continue
-        out.append(
-            dict(quote=r["quote"], source=r["source"], url=r["url"], rating=r["rating"], repeat=r["repeat_status"])
-        )
+        out.append(dict(quote=r["quote"], source=r["source"], url=r["url"], rating=r["rating"], repeat=r["repeat_status"]))
         seen_src[r["source"]] = seen_src.get(r["source"], 0) + 1
         if len(out) >= k:
             break
@@ -533,64 +335,43 @@ def theme_quotes(pool: pd.DataFrame, code: str, k: int = 3) -> list:
 SURVEY_BASE = 19
 PAIN_POINTS = [
     dict(
-        id="P1",
-        name="Home upkeep keeps losing to more urgent things",
+        id="P1", name="Home upkeep keeps losing to more urgent things",
         short="People know a service is due, but work, travel and plans feel more pressing, so it slides until something breaks.",
-        codes=["R02", "R22", "R21"],
-        need_modes=["avoided_deferred", "reactive_breakdown"],
+        codes=["R02", "R22", "R21"], need_modes=["avoided_deferred", "reactive_breakdown"],
         pattern=r"postpon|put off|later|next week|forgot|remind|was due|overdue|broke|stopped working|not working|break ?down|urgent|busy",
-        survey=12,
-        personas="4 of 6",
-        fixable="yes",
-        focus=True,
+        survey=12, personas="4 of 6", fixable="yes", focus=True,
         why="A timely reminder on WhatsApp, before the need turns urgent, with one tap to the right booking page.",
     ),
     dict(
-        id="P2",
-        name="Being at home for the slot is hard",
+        id="P2", name="Being at home for the slot is hard",
         short="Someone has to be home when the professional arrives; with changing office days, a fixed slot feels risky.",
-        codes=[],
-        need_modes=[],
+        codes=[], need_modes=[],
         pattern=r"slot|be at home|stay home|whole day|half a day|office|leave work|reschedul|arriv\w* (?:late|early)|wait\w* for|timing|weekend",
-        survey=5,
-        personas="1 of 6",
-        fixable="no",
+        survey=5, personas="1 of 6", fixable="no",
         why="Needs flexible or shorter visit windows, which a reminder cannot change.",
     ),
     dict(
-        id="P3",
-        name="Unsure the next visit will be as good",
+        id="P3", name="Unsure the next visit will be as good",
         short="A good first visit can feel like luck, so people hold back before rebooking or trying a new category.",
-        codes=["R08"],
-        need_modes=[],
+        codes=["R08"], need_modes=[],
         pattern=r"same (?:professional|person|guy|lady|partner)|consisten|luck|hit or miss|different (?:person|professional) every",
-        survey=2,
-        personas="—",
-        fixable="partial",
+        survey=2, personas="—", fixable="partial",
         why="Partly a trust issue tied to professional quality, outside the brief.",
     ),
     dict(
-        id="P4",
-        name="For small jobs, the local person feels good enough",
+        id="P4", name="For small jobs, the local person feels good enough",
         short="The building’s plumber is already in their phone; the app feels like extra steps for a quick fix.",
-        codes=["R04", "R05", "R07"],
-        need_modes=[],
+        codes=["R04", "R05", "R07"], need_modes=[],
         pattern=r"local (?:plumber|electrician|guy|person)|watchman|society|neighbou?r|hardware (?:store|shop)|small job",
-        survey=4,
-        personas="—",
-        fixable="partial",
+        survey=4, personas="—", fixable="partial",
         why="A reminder helps little once the need is a quick, urgent fix.",
     ),
     dict(
-        id="P5",
-        name="Picking the right service takes effort",
+        id="P5", name="Picking the right service takes effort",
         short="Each category has its own packages and add-ons; after a long day, choosing is one more decision.",
-        codes=["R03"],
-        need_modes=[],
+        codes=["R03"], need_modes=[],
         pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
-        survey=1,
-        personas="—",
-        fixable="partial",
+        survey=1, personas="—", fixable="partial",
         why="Partly helped: the most relevant option is shown first.",
     ),
 ]
@@ -599,15 +380,8 @@ PAIN_BY_ID = {p["id"]: p for p in PAIN_POINTS}
 
 def _hay(pool: pd.DataFrame) -> pd.Series:
     return (
-        pool["summary_en"]
-        + " "
-        + pool["quote"]
-        + " "
-        + pool["trigger"]
-        + " "
-        + pool["post_service_expectation"]
-        + " "
-        + pool["emergent_reason"]
+        pool["summary_en"] + " " + pool["quote"] + " " + pool["trigger"] + " "
+        + pool["post_service_expectation"] + " " + pool["emergent_reason"]
     ).str.lower()
 
 
@@ -619,9 +393,7 @@ P1_TIMING = (
     r"before (?:summer|diwali|monsoon|winter)|garmi (?:se pehle|start)|regular(?:ly)? servic|annual servic|haven'?t serviced|"
     r"not serviced|never (?:been )?serviced|last serviced|years? (?:since|without)"
 )
-P1_BREAK = (
-    r"not cooling|cooling nahi|cooling nhi|stopped working|band ho|leak|broke|kharab|not working|smell|noise|tripp"
-)
+P1_BREAK = r"not cooling|cooling nahi|cooling nhi|stopped working|band ho|leak|broke|kharab|not working|smell|noise|tripp"
 
 
 def pain_mask(pool: pd.DataFrame, p: dict) -> pd.Series:
@@ -653,24 +425,15 @@ def pain_point_stats(pool: pd.DataFrame) -> pd.DataFrame:
     rows, n = [], max(len(pool), 1)
     for p in PAIN_POINTS:
         sub = pool[pain_mask(pool, p)]
-        rows.append(
-            dict(
-                id=p["id"],
-                name=p["name"],
-                short=p["short"],
-                focus=p.get("focus", False),
-                fixable=p["fixable"],
-                why=p["why"],
-                public_posts=len(sub),
-                public_share=len(sub) / n,
-                satisfied=int(sub["experience_valence"].isin(["positive", "neutral", "mixed"]).sum()),
-                lapsed=int(sub["repeat_status"].isin(["did_not_return", "used_alternative_instead"]).sum()),
-                reactive=int((sub["need_mode"] == "reactive_breakdown").sum()),
-                survey=p["survey"],
-                survey_share=None if p["survey"] is None else p["survey"] / SURVEY_BASE,
-                personas=p["personas"],
-            )
-        )
+        rows.append(dict(
+            id=p["id"], name=p["name"], short=p["short"], focus=p.get("focus", False), fixable=p["fixable"], why=p["why"],
+            public_posts=len(sub), public_share=len(sub) / n,
+            satisfied=int(sub["experience_valence"].isin(["positive", "neutral", "mixed"]).sum()),
+            lapsed=int(sub["repeat_status"].isin(["did_not_return", "used_alternative_instead"]).sum()),
+            reactive=int((sub["need_mode"] == "reactive_breakdown").sum()),
+            survey=p["survey"], survey_share=None if p["survey"] is None else p["survey"] / SURVEY_BASE,
+            personas=p["personas"],
+        ))
     df = pd.DataFrame(rows)
     return df.sort_values(["public_posts"], ascending=False).reset_index(drop=True)
 
@@ -701,11 +464,7 @@ def pain_context(stats_df: pd.DataFrame, pids: list) -> str:
     for r in stats_df.itertuples():
         if pids and r.id not in pids and not r.focus:
             continue
-        sv = (
-            "not measured"
-            if r.survey is None or pd.isna(r.survey)
-            else f"{int(r.survey)} of {SURVEY_BASE} lapsed customers"
-        )
+        sv = "not measured" if r.survey is None or pd.isna(r.survey) else f"{int(r.survey)} of {SURVEY_BASE} lapsed customers"
         lines.append(
             f"{r.id} {r.name}{' [SELECTED FOCUS]' if r.focus else ''}: public posts {r.public_posts} "
             f"({r.public_share:.0%}; {r.reactive} describe acting only after something broke; {r.lapsed} lapsed); survey {sv}; "
@@ -717,9 +476,7 @@ def pain_context(stats_df: pd.DataFrame, pids: list) -> str:
 # ---------- the selected pain point, scored as a theme alongside the others ----------
 FOCUS_CODE = "P1"
 CODEBOOK[FOCUS_CODE] = (
-    "Home upkeep keeps losing to more urgent things",
-    "yes",
-    "need_recognised_and_acted_on",
+    "Home upkeep keeps losing to more urgent things", "yes", "need_recognised_and_acted_on",
     "Customers know a service is due but defer it until something breaks, then turn to whoever is nearest",
 )
 
