@@ -244,54 +244,11 @@ with tab_over:
             f"<span style='font-size:1rem;color:#94A3B8'>returned</span></div><div class='n' style='color:#C7D2FE'>Lapsed customers are over-represented in public posts; validated through interviews</div></div>"
             "</div>", unsafe_allow_html=True)
 
-    # ---------------------------------------------------------------- customer pain points (top 3)
-    pain_all = E.pain_point_stats(pool)
-    pain_all["_s"] = pain_all["survey"].fillna(-1)
-    pain_top = pain_all.sort_values(["_s", "public_posts"], ascending=False).head(3).reset_index(drop=True)
-    FIX = {"yes": ("Addressable by a reminder", "c-ok"), "partial": ("Partly addressable", "c-mid"),
-           "no": ("Not addressable by a reminder", "c-bad")}
-    mxp = max(pain_top["public_posts"].max(), 1)
-    prows = ""
-    for i, r in pain_top.iterrows():
-        badge = "<span class='chip c-sel'>★ Selected focus</span>" if r["focus"] else ("<span class='chip c-run'>Runner-up</span>" if i == 1 else "")
-        fx_txt, fx_cls = FIX[r["fixable"]]
-        sv = r["survey"]
-        quotes = "".join(
-            f"<div class='q'>“{esc(q.quote)}”<div class='m'>{esc(SRC_NAME.get(q.source, q.source))}"
-            + (f" · <a href='{esc(q.url)}' target='_blank'>view source ↗</a>" if q.url else "") + "</div></div>"
-            for q in E.pain_posts(pool, r["id"], 4).itertuples() if q.quote_verified == "yes" and q.quote)
-        prows += (
-            f"<div class='pp{' pp-sel' if r['focus'] else ''}'><div style='display:flex;gap:12px'><div class='rank'>{i + 1}</div><div style='flex:1'>"
-            f"<div class='tt'>{esc(r['name'])}</div><div class='pps'>{esc(r['short'])}</div>"
-            f"<div style='margin-top:6px'>{badge}<span class='chip {fx_cls}'>{fx_txt}</span></div>"
-            f"<div class='ppbars'><div class='hb'><span class='hl'>Survey (lapsed)</span>"
-            + (f"<div class='track'><div class='fv' style='width:{sv / E.SURVEY_BASE * 100:.1f}%'></div></div><span class='hv2'>{int(sv)} of {E.SURVEY_BASE} <small>({sv / E.SURVEY_BASE:.0%})</small></span>"
-               if not pd.isna(sv) else "<span class='hv2 muted'>Not measured</span>")
-            + f"</div><div class='hb'><span class='hl'>Supporting posts</span><div class='track'><div class='fc' style='width:{r['public_posts'] / mxp * 100:.1f}%'></div></div>"
-            f"<span class='hv2'>{int(r['public_posts'])} <small>({r['public_share']:.0%})</small></span></div></div>"
-            + (f"<details><summary>View customer quotes ▾</summary>{quotes}</details>" if quotes else "")
-            + "</div></div></div>")
-    p1 = pain_all[pain_all["id"] == "P1"].iloc[0]
-    nxt = pain_top[pain_top["id"] != "P1"].iloc[0]
-    diy = int(pool["reasons"].apply(lambda s: "R16" in E.reasons_of(s)).sum())
-    why = (f"<li><b>Survey:</b> {int(p1['survey'])} of {E.SURVEY_BASE} lapsed customers said home jobs kept losing to more urgent things; "
-           f"the next reason, {esc(nxt['name'].lower())}, was named by {int(nxt['survey'])}.</li>"
-           f"<li><b>Public posts show what happens when upkeep slips:</b> {int(p1['public_posts'])} posts about never or irregularly servicing, "
-           f"not knowing when a service is due, or a breakdown handled outside the app; and {diy} posts from people doing the job themselves.</li>"
-           "<li><b>Timing matters:</b> 13 of 28 surveyed customers with a pending job dealt with it only after it broke or got worse.</li>"
-           "<li><b>Not a quality problem:</b> 17 of 19 lapsed customers rated their last service 4 or 5 stars.</li>"
-           "<li><b>Fixable from the customer’s side</b> with a timely reminder; being home for the slot needs flexible visit windows instead.</li>")
-    st.markdown("<div class='sec'><h2>Customer pain points</h2><p>The top reasons lapsed customers gave for not booking again (survey of 19 lapsed customers among 30), "
-                "with the public posts that support each one.</p></div>"
-                f"<div class='ppgrid'><div>{prows}</div><div class='card decide'><div class='tt'>Why we focused on “{esc(p1['name'])}”</div><ul>{why}</ul>"
-                f"<div class='focus' style='margin-top:10px'><b>Our response:</b> {esc(E.PAIN_BY_ID['P1']['why'])}</div></div></div>",
-                unsafe_allow_html=True)
-
     # ---------------------------------------------------------------- main grid
     left, right = st.columns([1.3, 1], gap="large")
     with left:
-        st.markdown("<div class='sec'><h2>Drivers and barriers to repeat booking</h2><p>Themes are ranked by priority score, combining reach (adjusted to Urban Company’s actual rating mix), "
-                    "association with not returning, presence among satisfied customers, off-platform signal and actionability.</p></div>",
+        st.markdown("<div class='sec'><h2>Drivers and barriers to repeat booking</h2><p>Our selected focus is shown first. The other themes are ranked by priority score, which combines "
+                    "reach (adjusted to Urban Company’s actual rating mix), association with not returning, presence among satisfied customers and off-platform signal.</p></div>",
                     unsafe_allow_html=True)
         if stats.empty:
             st.info("Not enough posts for this service yet. Select another service or “All services”.")
@@ -302,8 +259,13 @@ with tab_over:
                        else st.radio("Sort by", opts, horizontal=True, label_visibility="collapsed")) or opts[0]
             show_all = st.toggle("Show all themes", value=False)
             col = {"Priority score": "score", "Customer reach": "bias_corrected_share", "Mentions": "posts"}[sort_by]
-            view = stats.sort_values(col, ascending=False).reset_index(drop=True)
-            view = view if show_all else view.head(4)
+            ranked = stats.sort_values(col, ascending=False).reset_index(drop=True)
+            others = ranked[ranked["code"] != E.FOCUS_CODE]
+            focus_row = ranked[ranked["code"] == E.FOCUS_CODE]
+            view = pd.concat([focus_row, others if show_all else others.head(5)]).reset_index(drop=True)
+            by_priority = stats.reset_index(drop=True)
+            focus_public_rank = (int(by_priority.index[by_priority["code"] == E.FOCUS_CODE][0]) + 1
+                                 if (by_priority["code"] == E.FOCUS_CODE).any() else None)
             mx = max(view["raw_share"].max(), view["bias_corrected_share"].max(), 1e-9)
             for i, t in view.iterrows():
                 side_txt, side_cls = SIDE_CHIP.get(t["within_brief"], SIDE_CHIP["partial"])
@@ -317,23 +279,33 @@ with tab_over:
                     f"{' · <a href=' + chr(39) + esc(q['url']) + chr(39) + ' target=_blank>view source ↗</a>' if q['url'] else ''}</div></div>"
                     for q in quotes)
                 is_focus = t["code"] == E.FOCUS_CODE
+                focus_big = ""
                 focus_html = ""
                 if is_focus:
                     pain = E.pain_point_stats(pool).set_index("id")
                     p1, p2 = pain.loc["P1"], pain.loc["P2"]
+                    diy = int(pool["reasons"].apply(lambda x: "R16" in E.reasons_of(x)).sum())
+                    focus_big = (f"<div><div class='big'>{p1['survey'] / E.SURVEY_BASE:.0%}</div>"
+                                 f"<div class='bigs'>of lapsed customers (survey)<br>{int(t['posts'])} supporting posts</div></div></div>")
                     focus_html = (
+                        f"<div class='hb' style='margin:4px 0 8px'><span class='hl' style='width:150px'>Survey (lapsed)</span><div class='track'><div class='fv' style='width:{p1['survey'] / E.SURVEY_BASE * 100:.1f}%'></div></div>"
+                        f"<span class='hv2'>{int(p1['survey'])} of {E.SURVEY_BASE} <small>({p1['survey'] / E.SURVEY_BASE:.0%})</small></span></div>"
                         "<details open><summary>Why this is our focus ▾</summary><ul class='why'>"
-                        f"<li><b>Survey:</b> {int(p1['survey'])} of {E.SURVEY_BASE} lapsed customers said home jobs kept losing to more urgent things; "
-                        f"the next reason, being at home for the slot, was named by {int(p2['survey'])}.</li>"
-                        f"<li><b>Public posts:</b> {int(t['posts'])} posts, {int(p1['reactive'])} of them describing acting only once something broke; "
-                        "13 of 28 surveyed customers with a pending job dealt with it only after it broke or got worse.</li>"
+                        f"<li><b>The top reason lapsed customers gave:</b> {int(p1['survey'])} of {E.SURVEY_BASE} said home jobs kept losing to more urgent things; "
+                        f"the next, being at home for the slot, was named by {int(p2['survey'])}.</li>"
+                        f"<li><b>Public posts show what happens when upkeep slips:</b> {int(t['posts'])} posts about never or irregularly servicing, not knowing when a service is due, "
+                        f"or a breakdown handled outside the app, and {diy} posts from people doing the job themselves.</li>"
+                        "<li><b>Timing matters:</b> 13 of 28 surveyed customers with a pending job dealt with it only after it broke or got worse.</li>"
                         "<li><b>Not a quality problem:</b> 17 of 19 lapsed customers rated their last service 4 or 5 stars.</li>"
-                        "<li><b>Fixable from the customer’s side:</b> a timely WhatsApp reminder, with one tap to the right booking page.</li></ul></details>")
+                        + (f"<li><b>In public reviews alone</b> it ranks #{focus_public_rank} by priority: reviews capture complaints far more often than quiet drift, so the survey carries this finding.</li>"
+                           if focus_public_rank and focus_public_rank > 1 else "")
+                        + "</ul></details>")
                 st.markdown(
-                    f"<div class='card{' card-focus' if is_focus else ''}'><div class='row'><div style='display:flex;gap:12px;align-items:flex-start'><div class='rank'>{i + 1}</div><div>"
+                    f"<div class='card{' card-focus' if is_focus else ''}'><div class='row'><div style='display:flex;gap:12px;align-items:flex-start'><div class='rank'>{'★' if is_focus else i + (0 if len(focus_row) else 1)}</div><div>"
                     f"<div class='tt'>{esc(t['theme'])}<span class='code'>{'Customer pain point' if is_focus else esc(t['code'])}</span></div>"
                     f"<div style='margin-top:6px'>{'<span class=' + chr(39) + 'chip c-sel' + chr(39) + '>★ Selected focus</span>' if is_focus else ''}<span class='chip {side_cls}'>{side_txt}</span><span class='chip c-lev'>Lever: {esc(t['lever'] or '—')}</span></div></div></div>"
-                    + (f"<div><div class='big'>{pct(t['bias_corrected_share'])}</div><div class='bigs'>{int(t['posts'])} mentions</div></div></div>"
+                    + (focus_big if is_focus else
+                       f"<div><div class='big'>{pct(t['bias_corrected_share'])}</div><div class='bigs'>{int(t['posts'])} mentions</div></div></div>"
                        if t['raw_share'] > 0 else
                        f"<div><div class='big'>{int(t['posts'])}</div><div class='bigs'>mentions · outside app reviews</div></div></div>")
                     + f"<div class='bars'><div class='bl'><span>Share of reviews</span><div class='track'><div class='fr' style='width:{t['raw_share'] / mx * 100:.1f}%'></div></div><span>{pct(t['raw_share'])}</span></div>"
@@ -549,6 +521,6 @@ with t3:
 - Question answering: responses draw only on the relevant posts and the computed figures; cited sources are verified.
 """)
 
-st.caption("Dashboard v6 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
+st.caption("Dashboard v7 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
            "all cited sources checked. Data refreshes every 10 minutes."
            + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
