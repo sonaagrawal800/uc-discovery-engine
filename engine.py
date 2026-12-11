@@ -1,7 +1,9 @@
-"""Analysis logic for the UC repeat-booking discovery engine (no Streamlit imports, so it can be tested on its own)."""
+"""Analysis logic for the UC repeat-booking discovery engine.
+
+No Streamlit imports, so it can be tested on its own.
+"""
 import json
 import math
-import random
 import re
 
 import pandas as pd
@@ -49,7 +51,6 @@ CODEBOOK = {
     "R26": ("Not available in area or not listed", "partial", "uc_chosen_over_alternatives", "Not available in area, or service not listed"),
     "R27": ("Needs regular help, one-off bookings do not fit", "partial", "uc_chosen_over_alternatives", "Needs regular help; one-off bookings do not fit"),
 }
-
 CATEGORIES = ["home_cleaning", "bathroom_kitchen_cleaning", "sofa_carpet_cleaning", "pest_control", "ac_appliance_repair",
               "ro_water_purifier", "plumbing", "electrical", "carpentry", "painting_waterproofing", "salon_women", "salon_men",
               "spa_massage", "instahelp", "smart_home_install", "multiple"]
@@ -91,6 +92,8 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
         return pd.DataFrame()
     for r in rows:
         r["_reasons"] = reasons_of(r["reasons"])
+
+    # weight each app review so the rating mix matches UC's real mix
     app = [r for r in rows if _is_app(r["source"]) and r["rating"] not in ("", "nan")]
     cnt = {}
     for r in app:
@@ -114,11 +117,13 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
     known = [r for r in rows if r["repeat_status"] not in ("", "unknown")]
     base_non = sum(_is_non(r["repeat_status"]) for r in known) / max(len(known), 1)
     codes = sorted({c for r in rows for c in r["_reasons"] if c != "R99"})
+
     out = []
     for code in codes:
         with_t = [r for r in rows if code in r["_reasons"]]
         kn = [r for r in with_t if r["repeat_status"] not in ("", "unknown")]
-        lift = (sum(_is_non(r["repeat_status"]) for r in kn) / len(kn)) / base_non if len(kn) >= 5 and base_non > 0 else None
+        lift = ((sum(_is_non(r["repeat_status"]) for r in kn) / len(kn)) / base_non
+                if len(kn) >= 5 and base_non > 0 else None)
         ver = sum(r["quote_verified"] == "yes" for r in with_t) / max(len(with_t), 1)
         label, side, lever, definition = CODEBOOK.get(code, (code, "partial", "", ""))
         out.append(dict(code=code, theme=label, within_brief=side, lever=LEVER.get(lever, ""), definition=definition,
@@ -134,11 +139,11 @@ def theme_stats(pool: pd.DataFrame, target: dict = TARGET) -> pd.DataFrame:
 
     link = df["nonreturn_lift"].apply(lambda l: 0.5 if l is None or (isinstance(l, float) and math.isnan(l)) else min(l / 2, 1))
     conf = df["posts"].clip(upper=30) / 30 * (0.5 + 0.5 * df["verified"])
-    df["score"] = (0.30 * df["bias_corrected_share"] / mx("bias_corrected_share")
-                   + 0.25 * link
-                   + 0.25 * df["share_satisfied"] / mx("share_satisfied")
-                   + 0.20 * df["share_outside_app"] / mx("share_outside_app")) \
-        * df["within_brief"].map(ADDR).fillna(0.6) * conf
+    df["score"] = ((0.30 * df["bias_corrected_share"] / mx("bias_corrected_share")
+                    + 0.25 * link
+                    + 0.25 * df["share_satisfied"] / mx("share_satisfied")
+                    + 0.20 * df["share_outside_app"] / mx("share_outside_app"))
+                   * df["within_brief"].map(ADDR).fillna(0.6) * conf)
     return df.sort_values("score", ascending=False).reset_index(drop=True)
 
 
@@ -146,9 +151,9 @@ def retrieve(pool: pd.DataFrame, question: str, k: int = 25, reserve_outside: in
     """Find posts relevant to the question; reserve slots for posts that never mention UC."""
     terms = [t for t in re.split(r"[^a-z0-9]+", question.lower()) if len(t) > 2 and t not in STOP]
     stems = [t[:5] if len(t) > 6 else t for t in terms]
-    hay = (pool["summary_en"] + " " + pool["quote"] + " " + pool["reasons"] + " " + pool["emergent_reason"] + " " + pool["alternatives"]
-           + " " + pool["post_service_expectation"] + " " + pool["trigger"] + " " + pool["category"] + " " + pool["need_mode"]
-           + " " + pool["repeat_status"]).str.lower()
+    hay = (pool["summary_en"] + " " + pool["quote"] + " " + pool["reasons"] + " " + pool["emergent_reason"] + " "
+           + pool["alternatives"] + " " + pool["post_service_expectation"] + " " + pool["trigger"] + " "
+           + pool["category"] + " " + pool["need_mode"] + " " + pool["repeat_status"]).str.lower()
     score = sum(hay.str.contains(s, regex=False).astype(int) for s in stems) if stems else pd.Series(0, index=pool.index)
     score = score + ((score > 0) & (pool["quote_verified"] == "yes")) * 0.5
     scored = pool.assign(_s=score)[score > 0].sort_values("_s", ascending=False)
@@ -156,19 +161,19 @@ def retrieve(pool: pd.DataFrame, question: str, k: int = 25, reserve_outside: in
     rest = scored[scored["branded"] != "no"].head(k - len(outside))
     picked = pd.concat([outside, rest])
     if len(picked) < 15:
-        extra = pool[~pool["item_id"].isin(picked["item_id"])].sample(
-            n=min(15 - len(picked), len(pool) - len(picked)), random_state=1)
+        remaining = pool[~pool["item_id"].isin(picked["item_id"])]
+        extra = remaining.sample(n=min(15 - len(picked), len(remaining)), random_state=1)
         picked = pd.concat([picked, extra])
     return picked.drop(columns=["_s"], errors="ignore").reset_index(drop=True), len(scored)
 
 
 def related_table(stats: pd.DataFrame, picked: pd.DataFrame, n: int = 6) -> pd.DataFrame:
+    if stats.empty:
+        return stats
     counts = {}
     for s in picked["reasons"]:
         for c in reasons_of(s):
             counts[c] = counts.get(c, 0) + 1
-    if stats.empty:
-        return stats
     t = stats[stats["code"].isin(counts)].copy()
     t["posts_in_question"] = t["code"].map(counts)
     top = t.head(n)
@@ -208,19 +213,23 @@ def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, 
                 nonreturn_lift=None if r.nonreturn_lift is None or pd.isna(r.nonreturn_lift) else round(r.nonreturn_lift, 2),
                 within_brief=SIDE_LABEL.get(r.within_brief, r.within_brief), metric_lever=r.lever, score=round(r.score, 3))
            for r in table.itertuples()]
-    ev = [dict(id=r.item_id, src=r.source, cat=r.category, valence=r.experience_valence, repeat=r.repeat_status,
-               reasons=r.reasons, summary=r.summary_en[:140],
-               quote=r.quote[:140] if r.quote_verified == "yes" else "")
+    ev = [dict(id=r.item_id, src=r.source, cat=r.category, valence=r.experience_valence, repeat=r.repeat_status, reasons=r.reasons,
+               summary=r.summary_en[:140], quote=r.quote[:140] if r.quote_verified == "yes" else "")
           for r in picked.itertuples()]
-    user = (f"QUESTION: {question}"
-            + (f"\nCATEGORY FILTER: {category}" if category else "")
-            + f"\nFACTS (computed, exact): {json.dumps(fx)}\nTHEME TABLE (computed): {json.dumps(tbl)}"
-            + (f"\nCUSTOMER PAIN POINTS (public posts matched to each pain point, next to the product team's survey of lapsed customers):\n{pain}" if pain else "")
-            + f"\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
-            'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
-            'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
-            '"follow_up_questions":["2 interview questions"]}')
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+
+    parts = [f"QUESTION: {question}"]
+    if category:
+        parts.append(f"CATEGORY FILTER: {category}")
+    parts.append(f"FACTS (computed, exact): {json.dumps(fx)}")
+    parts.append(f"THEME TABLE (computed): {json.dumps(tbl)}")
+    if pain:
+        parts.append("CUSTOMER PAIN POINTS (public posts matched to each pain point, next to the product team's survey "
+                     f"of lapsed customers):\n{pain}")
+    parts.append(f"EVIDENCE: {json.dumps(ev, ensure_ascii=False)}")
+    parts.append('Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: '
+                 'what it is, its numbers, the metric lever, within brief or not"],"recommended_focus":"2 sentences",'
+                 '"evidence_item_ids":["max 8 ids"],"caveats":["..."],"follow_up_questions":["2 interview questions"]}')
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
 
 
 def parse_json(text: str):
@@ -228,7 +237,8 @@ def parse_json(text: str):
     if "</think>" in t:
         t = t.split("</think>")[-1]
     t = t.replace("`" * 3 + "json", "").replace("`" * 3, "").strip()
-    s, e = min([i for i in (t.find("{"), t.find("[")) if i >= 0] or [0]), max(t.rfind("}"), t.rfind("]"))
+    s = min([i for i in (t.find("{"), t.find("[")) if i >= 0] or [0])
+    e = max(t.rfind("}"), t.rfind("]"))
     return json.loads(t[s:e + 1])
 
 
@@ -242,21 +252,20 @@ def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
         r = requests.post("https://api.groq.com/openai/v1/chat/completions",
                           headers={"Authorization": f"Bearer {api_key}"}, json=body, timeout=timeout)
     except requests.RequestException as e:
-        return None, f"The answer service is temporarily unavailable ({e.__class__.__name__}). The related opportunity areas are still shown."
+        return None, (f"The answer service is temporarily unavailable ({e.__class__.__name__}). "
+                      "The related opportunity areas are still shown.")
     if r.status_code == 429:
         return None, "High demand right now. Please try again in about a minute; the related opportunity areas are still shown."
     if r.status_code != 200:
         return None, f"The answer could not be generated (error {r.status_code}). The related opportunity areas are still shown."
-    try:
-        text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""
-    except ValueError:
-        text = ""
+    text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
     try:
         return parse_json(text), None
     except Exception:
         clean = re.sub(r"\s+", " ", re.sub(r'[{}\[\]"]', " ", text)).strip()
-        return ({"answer": [clean[:2500]], "caveats": ["Answer shown in simplified format."]}
-                if clean else None), (None if clean else "No answer was generated. Please try again in a minute.")
+        if clean:
+            return {"answer": [clean[:2500]], "caveats": ["Answer shown in simplified format."]}, None
+        return None, "No answer was generated. Please try again in a minute."
 
 
 # ---------- helpers for the dashboard ----------
@@ -282,9 +291,11 @@ def theme_quotes(pool: pd.DataFrame, code: str, k: int = 3) -> list:
         return []
     sub["_len"] = sub["quote"].str.len()
     sub = sub.sort_values("_len", ascending=False)
+    multi_source = sub["source"].nunique() > 1
     out, seen_src = [], {}
-    for _, r in sub.iterrows():  # round-robin over sources so one source does not dominate
-        if seen_src.get(r["source"], 0) > len(out) // 2 and len(sub["source"].unique()) > 1:
+    for _, r in sub.iterrows():
+        # round-robin over sources so one source does not dominate
+        if multi_source and seen_src.get(r["source"], 0) > len(out) // 2:
             continue
         out.append(dict(quote=r["quote"], source=r["source"], url=r["url"], rating=r["rating"], repeat=r["repeat_status"]))
         seen_src[r["source"]] = seen_src.get(r["source"], 0) + 1
@@ -322,7 +333,8 @@ PAIN_POINTS = [
          survey=4, personas="—", fixable="partial", why="A reminder helps little once the need is a quick, urgent fix."),
     dict(id="P5", name="Picking the right service takes effort",
          short="Each category has its own packages and add-ons; after a long day, choosing is one more decision.",
-         codes=["R03"], need_modes=[], pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
+         codes=["R03"], need_modes=[],
+         pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
          survey=1, personas="—", fixable="partial", why="Partly helped: the most relevant option is shown first."),
 ]
 PAIN_BY_ID = {p["id"]: p for p in PAIN_POINTS}
@@ -365,8 +377,8 @@ def pain_point_stats(pool: pd.DataFrame) -> pd.DataFrame:
     rows, n = [], max(len(pool), 1)
     for p in PAIN_POINTS:
         sub = pool[pain_mask(pool, p)]
-        rows.append(dict(id=p["id"], name=p["name"], short=p["short"], focus=p.get("focus", False), fixable=p["fixable"],
-                         why=p["why"], public_posts=len(sub), public_share=len(sub) / n,
+        rows.append(dict(id=p["id"], name=p["name"], short=p["short"], focus=p.get("focus", False), fixable=p["fixable"], why=p["why"],
+                         public_posts=len(sub), public_share=len(sub) / n,
                          satisfied=int(sub["experience_valence"].isin(["positive", "neutral", "mixed"]).sum()),
                          lapsed=int(sub["repeat_status"].isin(["did_not_return", "used_alternative_instead"]).sum()),
                          reactive=int((sub["need_mode"] == "reactive_breakdown").sum()),
@@ -403,7 +415,8 @@ def pain_context(stats_df: pd.DataFrame, pids: list) -> str:
         if pids and r.id not in pids and not r.focus:
             continue
         sv = "not measured" if r.survey is None or pd.isna(r.survey) else f"{int(r.survey)} of {SURVEY_BASE} lapsed customers"
-        lines.append(f"{r.id} {r.name}{' [SELECTED FOCUS]' if r.focus else ''}: public posts {r.public_posts} "
+        focus_tag = " [SELECTED FOCUS]" if r.focus else ""
+        lines.append(f"{r.id} {r.name}{focus_tag}: public posts {r.public_posts} "
                      f"({r.public_share:.0%}; {r.reactive} describe acting only after something broke; {r.lapsed} lapsed); survey {sv}; "
                      f"personas {r.personas}; addressable by the reminder bot: {r.fixable}.")
     return "\n".join(lines)
