@@ -272,12 +272,18 @@ def ask_groq(api_key: str, model: str, messages: list, timeout: int = 60):
     }
     if "gpt-oss" in model:
         body["reasoning_effort"] = "low"
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"}
     try:
-        r = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json=body, timeout=timeout,
-        )
+        r = requests.post(url, headers=headers, json=body, timeout=timeout)
+        if r.status_code == 429:  # per-minute limit: wait as Groq asks (up to 15 s) and try once more
+            import time as _t
+            try:
+                wait = float(r.headers.get("retry-after", "8"))
+            except ValueError:
+                wait = 8.0
+            _t.sleep(min(max(wait, 2.0), 15.0))
+            r = requests.post(url, headers=headers, json=body, timeout=timeout)
     except requests.RequestException as e:
         return None, f"The answer service is temporarily unavailable ({e.__class__.__name__}). The related opportunity areas are still shown."
     if r.status_code == 429:
