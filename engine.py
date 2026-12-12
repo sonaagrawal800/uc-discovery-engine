@@ -3,6 +3,7 @@ import json
 import math
 import random
 import re
+
 import pandas as pd
 import requests
 
@@ -51,9 +52,9 @@ CODEBOOK = {
 CATEGORIES = ["home_cleaning", "bathroom_kitchen_cleaning", "sofa_carpet_cleaning", "pest_control", "ac_appliance_repair",
               "ro_water_purifier", "plumbing", "electrical", "carpentry", "painting_waterproofing", "salon_women", "salon_men",
               "spa_massage", "instahelp", "smart_home_install", "multiple"]
-CODED_COLS = ["item_id", "source", "branded", "rating", "url", "relevant", "category", "city_tier", "need_mode", "experience_valence",
-              "repeat_status", "reasons", "emergent_reason", "alternatives", "post_service_expectation", "trigger", "summary_en",
-              "quote", "quote_verified"]
+CODED_COLS = ["prompt_version", "coded_at", "upkeep_evidence", "query_kind", "item_id", "source", "branded", "rating", "url", "relevant",
+              "category", "city_tier", "need_mode", "experience_valence", "repeat_status", "reasons", "emergent_reason", "alternatives",
+              "post_service_expectation", "trigger", "summary_en", "quote", "quote_verified"]
 STOP = set(("the a an and or of to in for on with what why how do does did is are was were who when which customers customer "
             "users user people they their them urban company uc service services book booking again get got not dont didnt never "
             "like would could should good bad first time").split())
@@ -66,8 +67,9 @@ def prepare(coded: pd.DataFrame) -> pd.DataFrame:
         if c not in df.columns:
             df[c] = ""
     df = df.fillna("").astype(str)
+    df = df.sort_values("coded_at", kind="stable").drop_duplicates("item_id", keep="last")  # latest coding of each post
     df = df[(df["item_id"] != "") & (df["relevant"] == "yes") & (df["city_tier"] != "international")]
-    return df.drop_duplicates("item_id").reset_index(drop=True)
+    return df.reset_index(drop=True)
 
 
 def reasons_of(s: str) -> list:
@@ -173,7 +175,8 @@ def facts(pool: pd.DataFrame, picked: pd.DataFrame, matched: int) -> dict:
     return dict(posts_in_scope=len(pool), posts_matched=matched, shown=len(picked),
                 did_not_return=int((rep == "did_not_return").sum()), returned=int(rep.str.startswith("returned").sum()),
                 used_alternative=int((rep == "used_alternative_instead").sum()),
-                satisfied=int((picked["experience_valence"] == "positive").sum()), outside_app_posts=int((picked["branded"] == "no").sum()))
+                satisfied=int((picked["experience_valence"] == "positive").sum()),
+                outside_app_posts=int((picked["branded"] == "no").sum()))
 
 
 SYSTEM = ("You are a product researcher answering questions about why Urban Company customers do or do not book again within 90 days. "
@@ -186,7 +189,11 @@ SYSTEM = ("You are a product researcher answering questions about why Urban Comp
           "The product team's chosen problem is P1, home upkeep keeps losing to more urgent things (customers know a service is due but defer it "
           "until something breaks, then call whoever is nearest). When pain-point context is given and the question relates to it, frame the answer "
           "around that pain point and use only the numbers given, all of which come from public posts. When relevant, explain that P1 is the "
-          "focus because public posts show what happens when upkeep slips and only P1 can be addressed by a timely reminder. Output only JSON.")
+          "focus because public posts show what happens when upkeep slips and only P1 can be addressed by a timely reminder. "
+          "The VIEWS block gives P1's share and rank among all posts, among satisfied customers and among posts outside the app. Whenever a question "
+          "is about barriers, drivers, priorities or why people do not book again, connect the answer to P1: say how it ranks among satisfied customers "
+          "and outside the app, and explain that reviews over-represent complaints written after one bad booking, so quiet reasons look small among all posts. "
+          "Support P1 with the evidence that exists, but never overstate it: if a figure is small, say so and explain why. Output only JSON.")
 
 
 def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, picked: pd.DataFrame, pain: str = "") -> list:
@@ -197,14 +204,16 @@ def build_messages(question: str, category: str, fx: dict, table: pd.DataFrame, 
                 within_brief=SIDE_LABEL.get(r.within_brief, r.within_brief), metric_lever=r.lever, score=round(r.score, 3))
            for r in table.itertuples()]
     ev = [dict(id=r.item_id, src=r.source, cat=r.category, valence=r.experience_valence, repeat=r.repeat_status, reasons=r.reasons,
-               summary=r.summary_en[:140], quote=r.quote[:140] if r.quote_verified == "yes" else "") for r in picked.itertuples()]
-    user = (f"QUESTION: {question}" + (f"\nCATEGORY FILTER: {category}" if category else "")
+               summary=r.summary_en[:140], quote=r.quote[:140] if r.quote_verified == "yes" else "")
+          for r in picked.itertuples()]
+    user = (f"QUESTION: {question}"
+            + (f"\nCATEGORY FILTER: {category}" if category else "")
             + f"\nFACTS (computed, exact): {json.dumps(fx)}\nTHEME TABLE (computed): {json.dumps(tbl)}"
             + (f"\nCUSTOMER PAIN POINTS (public posts matched to each pain point):\n{pain}" if pain else "")
             + f"\nEVIDENCE: {json.dumps(ev, ensure_ascii=False)}\n"
-            + 'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
-              'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
-              '"follow_up_questions":["2 interview questions"]}')
+            'Return JSON: {"answer":["2-3 short paragraphs"],"opportunity_comparison":["one line per opportunity area: what it is, its numbers, '
+            'the metric lever, within brief or not"],"recommended_focus":"2 sentences","evidence_item_ids":["max 8 ids"],"caveats":["..."],'
+            '"follow_up_questions":["2 interview questions"]}')
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
@@ -294,20 +303,24 @@ PAIN_POINTS = [
          why="A timely reminder on WhatsApp, before the need turns urgent, with one tap to the right booking page."),
     dict(id="P2", name="Being at home for the slot is hard",
          short="Someone has to be home when the professional arrives; with changing office days, a fixed slot feels risky.",
-         codes=[], need_modes=[], pattern=r"slot|be at home|stay home|whole day|half a day|office|leave work|reschedul|arriv\w* (?:late|early)|wait\w* for|timing|weekend",
+         codes=[], need_modes=[],
+         pattern=r"slot|be at home|stay home|whole day|half a day|office|leave work|reschedul|arriv\w* (?:late|early)|wait\w* for|timing|weekend",
          fixable="no",
          why="Needs flexible or shorter visit windows, which a reminder cannot change."),
     dict(id="P3", name="Unsure the next visit will be as good",
          short="A good first visit can feel like luck, so people hold back before rebooking or trying a new category.",
-         codes=["R08"], need_modes=[], pattern=r"same (?:professional|person|guy|lady|partner)|consisten|luck|hit or miss|different (?:person|professional) every",
+         codes=["R08"], need_modes=[],
+         pattern=r"same (?:professional|person|guy|lady|partner)|consisten|luck|hit or miss|different (?:person|professional) every",
          fixable="partial", why="Partly a trust issue tied to professional quality, outside the brief."),
     dict(id="P4", name="For small jobs, the local person feels good enough",
          short="The building’s plumber is already in their phone; the app feels like extra steps for a quick fix.",
-         codes=["R04", "R05", "R07"], need_modes=[], pattern=r"local (?:plumber|electrician|guy|person)|watchman|society|neighbou?r|hardware (?:store|shop)|small job",
+         codes=["R04", "R05", "R07"], need_modes=[],
+         pattern=r"local (?:plumber|electrician|guy|person)|watchman|society|neighbou?r|hardware (?:store|shop)|small job",
          fixable="partial", why="A reminder helps little once the need is a quick, urgent fix."),
     dict(id="P5", name="Picking the right service takes effort",
          short="Each category has its own packages and add-ons; after a long day, choosing is one more decision.",
-         codes=["R03"], need_modes=[], pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
+         codes=["R03"], need_modes=[],
+         pattern=r"which (?:package|service|option)|too many (?:options|packages)|confus|add-?on|package",
          fixable="partial", why="Partly helped: the most relevant option is shown first."),
 ]
 PAIN_BY_ID = {p["id"]: p for p in PAIN_POINTS}
@@ -326,17 +339,42 @@ P1_TIMING = (r"postpon|put off|putting off|delay(?:ed|ing)? (?:it|the|servic)|fo
              r"not serviced|never (?:been )?serviced|last serviced|years? (?:since|without)")
 P1_BREAK = r"not cooling|cooling nahi|cooling nhi|stopped working|band ho|leak|broke|kharab|not working|smell|noise|tripp"
 
+UPKEEP_TYPES = {"forgetting": "Forgetting", "low_urgency": "Low urgency", "competing_priorities": "Competing priorities",
+                "interval_uncertainty": "Unsure of service interval", "procrastination": "Procrastination",
+                "reactive_maintenance": "Reactive maintenance"}
+V3 = "coding-v3"
+
+
+def is_v3(pool: pd.DataFrame) -> pd.Series:
+    return pool["prompt_version"].eq(V3)
+
+
+def upkeep_breakdown(pool: pd.DataFrame) -> list:
+    """Evidence types behind the selected focus: one label per post (v3-coded), plus posts matched by the older rule."""
+    m = pain_mask(pool, PAIN_BY_ID["P1"])
+    sub = pool[m]
+    out = [(UPKEEP_TYPES[k], int(v)) for k, v in sub.loc[is_v3(sub), "upkeep_evidence"].value_counts().items() if k in UPKEEP_TYPES]
+    legacy = int((~is_v3(sub)).sum())
+    if legacy:
+        out.append(("Matched by rule (earlier tagging)", legacy))
+    return out
+
 
 def pain_mask(pool: pd.DataFrame, p: dict) -> pd.Series:
     hay = _hay(pool)
     codes = pool["reasons"].apply(lambda s: set(reasons_of(s)))
     if p["id"] == "P1":
-        # Strict definition (checked by manual review): deferral or timing codes; deferral, "when is it due" or
-        # "never serviced" language; or a breakdown handled outside the app. Complaints about UC's own service are excluded.
+        # Posts tagged with prompt v3 carry an AI evidence label for the umbrella theme (with exclusion rules for advice,
+        # adverts and unrelated complaints). Older posts use the strict rule checked by manual review: deferral or timing
+        # codes; deferral, "when is it due" or "never serviced" language; or a breakdown handled outside the app.
+        v3 = is_v3(pool)
         failure = codes.apply(lambda c: bool(c & SERVICE_FAILURE))
-        return (codes.apply(lambda c: bool(c & {"R02", "R22", "R21"})) | pool["need_mode"].eq("avoided_deferred")
+        rule = (codes.apply(lambda c: bool(c & {"R02", "R22", "R21"})) | pool["need_mode"].eq("avoided_deferred")
                 | (hay.str.contains(P1_TIMING, regex=True) & ~failure)
-                | (pool["need_mode"].eq("reactive_breakdown") & ~failure & pool["branded"].eq("no") & hay.str.contains(P1_BREAK, regex=True)))
+                | (pool["need_mode"].eq("reactive_breakdown") & ~failure & pool["branded"].eq("no")
+                   & hay.str.contains(P1_BREAK, regex=True)))
+        ai = pool["upkeep_evidence"].isin(UPKEEP_TYPES)
+        return (v3 & ai) | (~v3 & rule)
     m = pool["need_mode"].isin(p["need_modes"]) | hay.str.contains(p["pattern"], regex=True)
     if p["codes"]:
         m = m | codes.apply(lambda c: any(x in c for x in p["codes"]))
@@ -401,3 +439,24 @@ def add_pain_theme(pool: pd.DataFrame) -> pd.DataFrame:
     m = pain_mask(out, PAIN_BY_ID["P1"])
     out.loc[m, "reasons"] = out.loc[m, "reasons"].apply(lambda s: "|".join([x for x in reasons_of(s) if x != FOCUS_CODE] + [FOCUS_CODE]))
     return out
+
+
+def lens_context(pool: pd.DataFrame, k: int = 3) -> str:
+    """P1's share and rank among all posts, satisfied customers and posts outside the app (public posts only)."""
+    codes = pool["reasons"].apply(reasons_of)
+    views = {"all analysed posts": pool.index == pool.index,
+             "posts from satisfied customers (positive, neutral or mixed)": pool["experience_valence"].isin(["positive", "neutral", "mixed"]).values,
+             "posts outside the app (no mention of Urban Company)": pool["branded"].eq("no").values}
+    all_codes = sorted({c for cs in codes for c in cs if c != "R99"})
+    lines = []
+    for name, m in views.items():
+        n = int(m.sum())
+        if not n:
+            continue
+        sh = sorted(((c, sum(c in cs for cs in codes[m]) / n) for c in all_codes), key=lambda x: -x[1])
+        order = [c for c, _ in sh]
+        rank = order.index(FOCUS_CODE) + 1 if FOCUS_CODE in order else None
+        p1 = dict(sh).get(FOCUS_CODE, 0.0)
+        top = ", ".join(f"{CODEBOOK.get(c, (c,))[0]} {v:.1%}" for c, v in sh[:k])
+        lines.append(f"Among {name} (n={n}): P1 {p1:.1%}" + (f", rank #{rank} of {len(order)}" if rank else "") + f"; top themes: {top}.")
+    return "VIEWS (public posts):\n" + "\n".join(lines)
