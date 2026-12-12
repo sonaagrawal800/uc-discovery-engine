@@ -151,6 +151,15 @@ div[data-testid="stVerticalBlockBorderWrapper"]{background:linear-gradient(180de
 [data-testid="stButtonGroup"] button[kind="Active"],[data-testid="stButtonGroup"] button[aria-checked="true"]{background:linear-gradient(135deg,rgba(45,212,191,.85),rgba(129,140,248,.85))!important;color:#0B1120!important;font-weight:700}
 .tbl table{font-size:.9rem}.tbl th{font-size:.76rem}
 .hb{font-size:.9rem}.hs{font-size:.86rem}.hf{font-size:.84rem}.hn{font-size:.78rem}
+.me{margin-left:40px;border-radius:14px 14px 4px 14px}.ai{border-radius:14px 14px 14px 4px}
+[class*="st-key-sg"] button{font-size:.8rem!important;padding:6px 10px!important;border-radius:999px!important;min-height:0!important;background:rgba(45,212,191,.07)!important;border-color:rgba(45,212,191,.28)!important}
+[data-testid="stChatInput"]{background:var(--card2)!important;border:1px solid var(--line)!important;border-radius:12px!important}
+[data-testid="stChatInput"] textarea{color:var(--ink)!important;font-size:.95rem!important}
+[data-testid="stChatInput"] textarea::placeholder{color:var(--dim)!important}
+[data-testid="stChatInputSubmitButton"]{background:linear-gradient(135deg,#2DD4BF,#818CF8)!important;border-radius:10px!important}
+[data-testid="stChatInputSubmitButton"] svg{fill:#0B1120!important;color:#0B1120!important}
+.bot svg{display:block}
+.footnote{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);font-size:.82rem;color:var(--dim);line-height:1.6}
 </style>""", unsafe_allow_html=True)
 
 
@@ -272,19 +281,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# service filter applies to the whole dashboard
-f1, f2, _ = st.columns([1.3, 1.6, 2])
-service = f1.selectbox("Service", ["All services"] + E.CATEGORIES, label_visibility="collapsed")
-pool = pool_all if service == "All services" else pool_all[pool_all["category"] == service]
-f2.markdown(
-    f"<div style='margin-top:8px;color:#94A3B8;font-size:.82rem'>Showing <b style='color:#E8EDF5'>{len(pool)}</b> posts"
-    f"{'' if service == 'All services' else ' for ' + esc(service)}</div>",
-    unsafe_allow_html=True,
-)
+# service filter is fixed to all services in the single-page layout
+service = "All services"
+pool = pool_all
 stats = E.theme_stats(pool) if len(pool) >= 5 else pd.DataFrame()
 
 # ---------------------------------------------------------------- navigation
-tab_over, t1, t2, t3 = st.tabs(["Overview", "Opportunity scorecard", "Opportunity areas", "Methodology"])
+tab_over = st.container()
 
 with tab_over:
     # ---------------------------------------------------------------- KPI cards
@@ -415,103 +418,105 @@ with tab_over:
     with right:
         with st.container(border=True):
             st.markdown(
-                "<div class='chat-h'><div class='bot'>💬</div><div><div class='tt'>Research assistant</div>"
-                "<div style='font-size:.74rem;color:#2DD4BF'>Answers drawn only from the analysed customer posts</div></div></div>",
+                "<div class='chat-h'><div class='bot'>"
+                + icon(
+                    "<rect x='4' y='8' width='16' height='12' rx='2'/><path d='M12 8V4H8'/><path d='M2 14h2M20 14h2M15 13v2M9 13v2'/>",
+                    "#0B1120", 18,
+                )
+                + "</div><div><div class='tt'>Repeat-booking AI copilot</div>"
+                "<div style='font-size:.8rem;color:#2DD4BF'>Grounded in the analysed customer posts</div></div></div>",
                 unsafe_allow_html=True,
             )
             history = st.session_state.setdefault("chat", [])
-            box = st.container(height=470)
+            pending = st.session_state.get("pending")
+
+            def render_turn(turn):
+                st.markdown(f"<div class='me'>{esc(turn['q'])}</div>", unsafe_allow_html=True)
+                a, tbl = turn.get("ans") or {}, turn["table"]
+                body = "".join(
+                    f"<span class='chip c-run'>Pain point: {esc(E.PAIN_BY_ID[pid]['name'])}</span>" for pid in turn.get("pains", [])
+                )
+                body += "".join(f"<p style='margin:6px 0'>{esc(p)}</p>" for p in a.get("answer", []))
+                if a.get("recommended_focus"):
+                    body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
+                rows = "".join(
+                    f"<tr><td>{esc(r['theme'])}</td><td>{int(r['posts'])}</td>"
+                    f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td></tr>"
+                    for r in tbl[:4]
+                )
+                if rows:
+                    body += (
+                        "<div style='font-size:.8rem;color:#94A3B8;margin-top:8px'>Related drivers</div>"
+                        f"<table class='mini'><tr><th>Theme</th><th>Mentions</th><th>Churn index</th></tr>{rows}</table>"
+                    )
+                srcs = [x for x in turn["sources"] if x["id"] in set(a.get("evidence_item_ids", [])) and x["url"]][:5]
+                if srcs:
+                    body += "<div class='src' style='margin-top:6px'>" + "".join(
+                        f"<a href='{esc(x['url'])}' target='_blank'>{esc(SRC_NAME.get(x['src'], x['src']))} ↗</a>" for x in srcs
+                    ) + "</div>"
+                if turn.get("err"):
+                    body += f"<div style='color:#FBBF24;font-size:.85rem;margin-top:6px'>{esc(turn['err'])}</div>"
+                st.markdown(f"<div class='ai'><div class='who'>✦ Copilot</div>{body or '—'}</div>", unsafe_allow_html=True)
+
+            box = st.container(height=520)
             with box:
-                if not history:
-                    st.markdown(
-                        "<div class='ai'><div class='who'>Research assistant</div>Ask any question about why customers do or don’t book again. "
-                        "Each answer includes the related opportunity areas, sized and compared, with links to the customer posts behind it.</div>",
-                        unsafe_allow_html=True,
-                    )
-                for turn in history[-5:]:
-                    st.markdown(
-                        f"<div class='me'>{esc(turn['q'])}{' · <i>' + esc(turn['cat']) + '</i>' if turn['cat'] else ''}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    a, tbl = turn.get("ans") or {}, turn["table"]
-                    rows = "".join(
-                        f"<tr><td>{esc(r['theme'])}</td><td>{pct(r['bias_corrected_share'])}</td>"
-                        f"<td>{'—' if r['nonreturn_lift'] is None or pd.isna(r['nonreturn_lift']) else '×%.2f' % r['nonreturn_lift']}</td>"
-                        "</tr>"
-                        for r in tbl[:5]
-                    )
-                    body = "".join(
-                        f"<span class='chip c-run'>Pain point: {esc(E.PAIN_BY_ID[pid]['name'])}</span>" for pid in turn.get("pains", [])
-                    )
-                    body += "".join(f"<p style='margin:4px 0'>{esc(p)}</p>" for p in a.get("answer", []))
-                    if a.get("recommended_focus"):
-                        body += f"<div class='focus'><b>Implication for the 90-day repeat rate:</b> {esc(a['recommended_focus'])}</div>"
-                    if rows:
-                        body += (
-                            "<div style='font-size:.74rem;color:#94A3B8;margin-top:6px'>Related opportunity areas</div>"
-                            f"<table class='mini'><tr><th>Theme</th><th>Customer reach</th><th>Churn index</th></tr>{rows}</table>"
-                        )
-                    if a.get("caveats"):
-                        body += "<div style='font-size:.76rem;color:#94A3B8'>Note: " + esc(" ".join(a["caveats"])) + "</div>"
-                    srcs = [s for s in turn["sources"] if s["id"] in set(a.get("evidence_item_ids", []))][:6]
-                    if srcs:
-                        body += "<div class='src' style='margin-top:6px'>" + "".join(
-                            f"<a href='{esc(s['url'])}' target='_blank'>{esc(SRC_NAME.get(s['src'], s['src']))} ↗</a>"
-                            for s in srcs if s["url"]
-                        ) + "</div>"
-                    if turn.get("err"):
-                        body += f"<div style='color:#FBBF24;font-size:.8rem;margin-top:6px'>{esc(turn['err'])}</div>"
-                    st.markdown(f"<div class='ai'><div class='who'>Research assistant</div>{body or '—'}</div>", unsafe_allow_html=True)
+                if pending:  # newest exchange on top, with a typing indicator
+                    st.markdown(f"<div class='me'>{esc(pending)}</div>", unsafe_allow_html=True)
+                    with st.spinner("Analysing customer evidence…"):
+                        picked, matched = E.retrieve(pool, pending)
+                        pids = E.pain_points_for_question(pending)
+                        if pids:
+                            extra = pd.concat([E.pain_posts(pool, pid) for pid in pids])
+                            picked = pd.concat([extra, picked]).drop_duplicates("item_id").head(30).reset_index(drop=True)
+                        table = E.related_table(stats, picked)
+                        fx = E.facts(pool, picked, matched)
+                        pain_txt = E.pain_context(E.pain_point_stats(pool), pids)
+                        if GROQ_KEY:
+                            ans, err = cached_answer(
+                                pending, "", len(pool_all), MODEL,
+                                E.build_messages(pending, "", fx, table, picked, pain_txt),
+                            )
+                        else:
+                            ans, err = None, "Written answers are not enabled in this deployment. The related drivers are shown."
+                        history.append(dict(
+                            q=pending, cat="", ans=ans, err=err, table=table.to_dict("records"), pains=pids,
+                            sources=[dict(id=r.item_id, src=r.source, url=r.url) for r in picked.itertuples()],
+                        ))
+                    st.session_state["pending"] = None
+                    st.rerun()
+                for turn in reversed(history[-6:]):
+                    render_turn(turn)
+                st.markdown(
+                    "<div class='ai'><div class='who'>✦ Copilot</div>Hello! I analyse real customer posts about Urban Company and home services "
+                    "to explain why customers do or don’t book a second service within 90 days. Ask me anything, or tap a suggestion below.</div>",
+                    unsafe_allow_html=True,
+                )
 
             suggestions = [
-                "Why do customers put off home upkeep until it breaks?",
-                "Why don’t satisfied customers book again?",
-                "Why focus on upkeep reminders over slot timing?",
-                "Who do people call for small repairs?",
+                "📊 Top repeat-booking barriers",
+                "⏳ Why do people put off home upkeep?",
+                "🔧 Who do people call when something breaks?",
+                "🎯 Why focus on upkeep reminders?",
             ]
+            prompts = {
+                "📊 Top repeat-booking barriers": "What are the top barriers to booking again within 90 days?",
+                "⏳ Why do people put off home upkeep?": "Why do customers put off home upkeep until something breaks?",
+                "🔧 Who do people call when something breaks?": "Who do people call when something at home breaks, instead of booking again?",
+                "🎯 Why focus on upkeep reminders?": "Why focus on upkeep reminders over slot timing?",
+            }
             clicked = None
             s1, s2 = st.columns(2)
-            for j, s in enumerate(suggestions):
-                if (s1 if j % 2 == 0 else s2).button(s, key=f"sg{j}", use_container_width=True):
-                    clicked = s
-            with st.form("ask", clear_on_submit=True, border=False):
-                c1, c2 = st.columns([5, 1])
-                typed = c1.text_input("Ask", placeholder="Ask a question about repeat booking…", label_visibility="collapsed")
-                sent = c2.form_submit_button("Send", type="primary", use_container_width=True)
-            question = clicked or (typed.strip() if sent and typed else None)
+            for j, sg in enumerate(suggestions):
+                if (s1 if j % 2 == 0 else s2).button(sg, key=f"sg{j}", use_container_width=True):
+                    clicked = prompts[sg]
+            typed = st.chat_input("Ask about repeat-booking reasons…", key="chat_in")
+            question = clicked or (typed.strip() if typed else None)
+            if question and not pending:
+                st.session_state["pending"] = question
+                st.rerun()
 
-            if question:
-                if time.time() - st.session_state.get("last_call", 0) < 20:
-                    st.warning("Please allow about 20 seconds between questions.")
-                elif len(pool) < 5:
-                    st.warning("Too few posts for this service. Select “All services” to ask this question.")
-                else:
-                    st.session_state["last_call"] = time.time()
-                    cat = "" if service == "All services" else service
-                    picked, matched = E.retrieve(pool, question)
-                    pids = E.pain_points_for_question(question)
-                    if pids:
-                        extra = pd.concat([E.pain_posts(pool, pid) for pid in pids])
-                        picked = pd.concat([extra, picked]).drop_duplicates("item_id").head(30).reset_index(drop=True)
-                    table = E.related_table(stats, picked)
-                    fx = E.facts(pool, picked, matched)
-                    pain_txt = E.pain_context(E.pain_point_stats(pool), pids)
-                    ans, err = None, None
-                    if GROQ_KEY:
-                        with st.spinner("Reviewing customer evidence…"):
-                            ans, err = cached_answer(
-                                question, cat, len(pool_all), MODEL,
-                                E.build_messages(question, cat, fx, table, picked, pain_txt),
-                            )
-                    else:
-                        err = "Written answers are not enabled in this deployment. The related opportunity areas are shown."
-                    history.append(dict(
-                        q=question, cat=cat, ans=ans, err=err, table=table.to_dict("records"), pains=pids,
-                        sources=[dict(id=r.item_id, src=r.source, url=r.url) for r in picked.itertuples()],
-                    ))
-                    st.rerun()
-
-with t1:
+# ---------------------------------------------------------------- sections hidden in the single-page layout
+if False:  # Opportunity scorecard
     if stats.empty:
         st.info("Not enough posts for this service yet. Select another service or “All services”.")
     else:
@@ -540,7 +545,7 @@ with t1:
             unsafe_allow_html=True,
         )
 
-with t2:
+if False:  # Opportunity areas
     if not opps.empty and "name" in opps.columns:
         last = opps["run_at"].astype(str).max() if "run_at" in opps.columns else None
         o = opps[opps["run_at"].astype(str) == last] if last else opps
@@ -579,7 +584,7 @@ with t2:
     else:
         st.info("Opportunity areas will appear here once the synthesis has been published.")
 
-with t3:
+if False:  # Methodology
     n_all = max(len(pool_all), 1)
 
     def row(label, value, width, cls, note=""):
@@ -692,7 +697,15 @@ Customers who simply stop booking rarely post. Posts that do not mention Urban C
 - **Question answering:** responses draw only on the relevant posts and the computed figures; cited sources are verified.
 """)
     st.caption(
-        "Dashboard v8 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
+        "Dashboard v9 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
         "all cited sources checked. Data refreshes every 10 minutes."
         + (f" Full methodology: {LOG_URL}" if LOG_URL else "")
     )
+
+# ---------------------------------------------------------------- footnote
+st.markdown(
+    "<div class='footnote'>Method: public posts from the App Store, Play Store, YouTube and Reddit are cleaned, classified by AI against a 28-theme framework, "
+    "re-weighted to Urban Company’s actual rating mix and ranked by priority. Quality checks: 93% agreement in an independent review of 60 posts; "
+    "customer quotes verified against the original post. Survey: 30 Urban Company customers, 19 of whom did not book again within 90 days.</div>",
+    unsafe_allow_html=True,
+)
