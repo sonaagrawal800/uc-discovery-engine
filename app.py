@@ -161,6 +161,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]{background:linear-gradient(180de
 .pill{display:inline-block;padding:4px 11px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--muted);font-size:.82rem;font-weight:600}
 .track.one{height:10px;margin:14px 0 12px}.fbar{height:100%;border-radius:99px;background:linear-gradient(90deg,#F472B6,#2DD4BF,#818CF8)}
 .cats{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:.84rem;color:var(--muted)}.cats>span:first-child{margin-right:6px}
+.lensnote{font-size:.84rem;color:var(--muted);margin:2px 0 12px}
 </style>""", unsafe_allow_html=True)
 
 
@@ -293,23 +294,37 @@ with tab_over:
 
     with left:
         with st.container(border=True):
-            st.markdown("<div class='sec'><h2>Repeat-booking drivers &amp; barriers</h2><p>Quantified from public customer reviews, comments and posts. "
-                        "Our selected focus is shown first; the rest are ranked by priority score.</p></div>", unsafe_allow_html=True)
+            st.markdown("<div class='sec'><h2>Repeat-booking drivers &amp; barriers</h2><p>Quantified from public customer reviews, comments and posts. Our selected focus is shown first, "
+                        "followed by the top three themes for the chosen view.</p></div>", unsafe_allow_html=True)
             if stats.empty:
                 st.info("Not enough posts yet.")
             else:
-                opts = ["% Share", "Mentions"]
-                show = (st.segmented_control("Show", opts, default=opts[0], label_visibility="collapsed")
-                        if hasattr(st, "segmented_control") else st.radio("Show", opts, horizontal=True, label_visibility="collapsed")) or opts[0]
-                ranked = stats.reset_index(drop=True)  # already ranked by priority score
-                others = ranked[ranked["code"] != E.FOCUS_CODE]
-                view = pd.concat([ranked[ranked["code"] == E.FOCUS_CODE], others.head(5)]).reset_index(drop=True)
+                opts = ["All posts", "Satisfied customers", "Outside the app"]
+                lens = (st.segmented_control("View", opts, default=opts[0], label_visibility="collapsed")
+                        if hasattr(st, "segmented_control") else st.radio("View", opts, horizontal=True, label_visibility="collapsed")) or opts[0]
+                subset = {"All posts": pool.index == pool.index,
+                          "Satisfied customers": pool["experience_valence"].isin(["positive", "neutral", "mixed"]).values,
+                          "Outside the app": pool["branded"].eq("no").values}[lens]
+                sub_codes = pool.loc[subset, "reasons"].apply(E.reasons_of)
+                n_rel = max(int(subset.sum()), 1)
+                ranked = stats.reset_index(drop=True).copy()  # stats are ranked by priority score
+                ranked["v_posts"] = ranked["code"].apply(lambda c: int(sum(c in cs for cs in sub_codes)))
+                ranked["v_share"] = ranked["v_posts"] / n_rel
+                if lens != "All posts":
+                    ranked = ranked.sort_values("v_share", ascending=False, kind="stable").reset_index(drop=True)
                 focus_public_rank = int(ranked.index[ranked["code"] == E.FOCUS_CODE][0]) + 1 if (ranked["code"] == E.FOCUS_CODE).any() else None
-                n_rel = max(len(pool), 1)
-                mxp = max(view["posts"].max(), 1)
+                others = ranked[ranked["code"] != E.FOCUS_CODE]
+                view = pd.concat([ranked[ranked["code"] == E.FOCUS_CODE], others.head(3)]).reset_index(drop=True)
+                lens_notes = {
+                    "All posts": f"Share of all {n_rel:,} analysed posts; other themes ranked by priority score.",
+                    "Satisfied customers": f"Share of the {n_rel:,} posts from customers whose experience was positive, neutral or mixed.",
+                    "Outside the app": f"Share of the {n_rel:,} posts that do not mention Urban Company: people solving needs on their own.",
+                }
+                st.markdown(f"<div class='lensnote'>{lens_notes[lens]}</div>", unsafe_allow_html=True)
+                mxp = max(view["v_posts"].max(), 1)
 
                 for i, t in view.iterrows():
-                    share = t["posts"] / n_rel
+                    share = t["v_share"]
                     cats = "".join(f"<span class='chip c-cat'>{esc(c.replace('_', ' '))}: {v:.0%}</span>" for c, v in E.category_mix(pool, t["code"]))
                     quotes = E.theme_quotes(pool, t["code"])
                     qhtml = "".join(
@@ -318,7 +333,7 @@ with tab_over:
                         f"{' · <a href=' + chr(39) + esc(q['url']) + chr(39) + ' target=_blank>view source ↗</a>' if q['url'] else ''}</div></div>"
                         for q in quotes)
                     is_focus = t["code"] == E.FOCUS_CODE
-                    big, pill = (f"{share:.1%}", f"{int(t['posts'])} mentions") if show == "% Share" else (f"{int(t['posts'])}", f"{share:.1%} share")
+                    big, pill = f"{share:.1%}", f"{int(t['v_posts'])} mentions"
                     focus_html = ""
                     if is_focus:
                         diy = int(pool["reasons"].apply(lambda x: "R16" in E.reasons_of(x)).sum())
@@ -326,15 +341,17 @@ with tab_over:
                             "<details><summary>🎯 Why this is our focus ▾</summary><ul class='why'>"
                             f"<li><b>Public posts show what happens when upkeep slips:</b> {int(t['posts'])} posts about never or irregularly servicing, not knowing when a service is due, "
                             f"or a breakdown handled outside the app, and {diy} posts from people doing the job themselves.</li>"
-                            + (f"<li><b>By priority score</b> it ranks #{focus_public_rank} in public posts: reviews capture complaints far more often than quiet drift.</li>"
-                               if focus_public_rank and focus_public_rank > 1 else "")
-                            + "</ul></details>")
+                            "<li><b>Small among all posts, high among quiet customers:</b> reviews are mostly complaints written after one bad booking. "
+                            "Switch to <i>Satisfied customers</i> or <i>Outside the app</i> to see where it ranks among people who are not complaining.</li>"
+                            "</ul></details>")
                     st.markdown(
                         f"<div class='card{' card-focus' if is_focus else ''}'><div class='row'><div style='display:flex;gap:14px;align-items:center'>"
                         f"<div class='rank'>{'★' if is_focus else i}</div><div><div class='tt'>{esc(t['theme'])}</div>"
-                        + ("<div style='margin-top:6px'><span class='chip c-sel'>★ Selected focus</span></div>" if is_focus else "") + "</div></div>"
+                        + ("<div style='margin-top:6px'><span class='chip c-sel'>★ Selected focus</span>"
+                           + (f"<span class='chip c-run'>#{focus_public_rank} in this view</span>" if focus_public_rank else "") + "</div>" if is_focus else "")
+                        + "</div></div>"
                         f"<div style='display:flex;align-items:center;gap:10px'><span class='big'>{big}</span><span class='pill'>{pill}</span></div></div>"
-                        f"<div class='track one'><div class='fbar' style='width:{t['posts'] / mxp * 100:.1f}%'></div></div>"
+                        f"<div class='track one'><div class='fbar' style='width:{t['v_posts'] / mxp * 100:.1f}%'></div></div>"
                         + (f"<div class='cats'><span>Categories:</span>{cats}</div>" if cats else "")
                         + focus_html
                         + (f"<details><summary>💬 Show customer evidence quotes ({len(quotes)}) ▾</summary>{qhtml}</details>" if quotes else "")
