@@ -405,10 +405,6 @@ with tab_over:
 
                 st.markdown(f"<div class='totalline'><span>Total · {n_panel:,} selected barrier mentions</span><b>100%</b></div>", unsafe_allow_html=True)
                 ranking = E.theme_ranking(vpool)  # every theme in this view, ranked by mentions
-                bf = E.broader_finding(vpool)
-                if bf:
-                    st.markdown(f"<div class='otherline'><span>Broader finding · <b style='color:var(--ink)'>{esc(E.CODEBOOK[bf[0]][0])}</b> "
-                                f"· #{bf[2]} of all themes in this view</span><b>{bf[1]} mentions</b></div>", unsafe_allow_html=True)
 
     with right:
         with st.container(border=True):
@@ -621,7 +617,7 @@ if False:  # section hidden in the single-page layout
 4. Sizing and prioritisation: themes counted, adjusted for rating bias and scored against the 90-day repeat-booking metric.
 5. Question answering: responses draw only on the relevant posts and the computed figures; cited sources are verified.
 """)
-    st.caption("Dashboard v21 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
+    st.caption("Dashboard v22 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
                "all cited sources checked. Data refreshes every 10 minutes."
                + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
 
