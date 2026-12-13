@@ -658,8 +658,8 @@ Customers who simply stop booking rarely post. Posts that do not mention Urban C
 """)
 
 # ---------------------------------------------------------------- footer
-st.caption("Dashboard v23 · Quality assurance: 93% agreement in an independent review of 60 classified posts; 90% of quotes verified against the original post; "
-           "all cited sources checked. Data refreshes every 10 minutes."
+st.caption(f"Dashboard v24 · Quality assurance: 93% agreement in an independent review of 60 classified posts; "
+           f"{(pool_all['quote_verified'] == 'yes').mean():.0%} of quotes verified against the original post; all cited sources checked."
            + (f" Full methodology: {LOG_URL}" if LOG_URL else ""))
 st.markdown(
     "<div class='footnote'>Method: public posts from the App Store, Play Store, YouTube and Reddit are cleaned, classified by AI against a 28-theme framework, "
