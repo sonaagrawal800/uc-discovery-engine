@@ -538,4 +538,3 @@ return ("SELECTED BEHAVIOURAL BARRIERS (computed; shares are of the combined men
 "of all posts; opportunity priority puts barriers fully addressable from the customer side first, then orders by mentions):
 " + "
 ".join(lines))
-
